@@ -12,7 +12,7 @@ fn err(e: impl std::fmt::Display) -> String {
 pub fn init(c: &Connection) -> rusqlite::Result<()> {
     c.execute_batch(include_str!("../../../migrations/0010_import_entries.sql"))
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Song {
     pub source_id: String,
@@ -43,7 +43,8 @@ pub struct Value {
     #[serde(default)]
     pub legacy: bool,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename = "ImportedEntry")]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub entry_id: String,
@@ -58,13 +59,13 @@ pub struct Entry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SeedRow {
     pub order: usize,
     pub song: Song,
 }
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Change {
     pub entry_id: String,

@@ -5,7 +5,7 @@ use tauri::AppHandle;
 #[cfg(target_os = "macos")]
 mod macos;
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, specta::Type)]
 pub struct GlobalBinding {
     action: String,
     code: String,
@@ -16,6 +16,7 @@ pub struct GlobalBinding {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn global_shortcuts_show(app: AppHandle) -> Result<(), String> {
     #[cfg(desktop)]
     {
@@ -39,6 +40,7 @@ pub fn start(app: AppHandle) {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn global_shortcuts_apply(
     _app: AppHandle,
     bindings: Vec<GlobalBinding>,

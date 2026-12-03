@@ -22,12 +22,13 @@ md5 = "0.7"
 httpdate = "1"
 base64 = "0.22"
 ring = "0.17"
-tauri = { version = "2", features = [] }
+tauri = { version = "2" }
 tauri-plugin-dialog = "2"
 tauri-plugin-store = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+specta = { version = "=2.0.0-rc.28", features = ["derive", "function", "serde_json", "semver"] }
 semver = { version = "1", features = ["serde"] }
 thiserror = "2"
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
@@ -42,6 +43,14 @@ quick-xml = "0.42"
 futures-util = "0.3"
 rquickjs = { version = "0.11.0", features = ["loader"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+
+# The binding exporter (`src/bindings.rs`) only compiles for tests, so the
+# binding toolchain and Tauri's specta argument impls stay out of normal builds
+# (desktop, Android, iOS and OHOS).
+[dev-dependencies]
+tauri = { version = "2", features = ["specta"] }
+specta-typescript = "0.0.15"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }

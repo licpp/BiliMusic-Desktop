@@ -23,7 +23,8 @@ enum Plan {
     #[cfg(all(desktop, not(target_env = "ohos")))]
     Desktop(tauri_plugin_updater::Update),
 }
-#[derive(Clone, serde::Serialize)]
+#[derive(Clone, serde::Serialize, specta::Type)]
+#[serde(rename = "UpdateProgress")]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
     phase: &'static str,
@@ -223,6 +224,7 @@ async fn download_apk(
     Err(last)
 }
 #[tauri::command]
+#[specta::specta]
 pub async fn app_download_update(
     app: tauri::AppHandle,
     state: State<'_, UpdateState>,
@@ -324,6 +326,7 @@ pub async fn app_download_update(
     Ok(())
 }
 #[tauri::command]
+#[specta::specta]
 pub async fn app_install_update(
     app: tauri::AppHandle,
     state: State<'_, UpdateState>,

@@ -10,6 +10,7 @@ use tauri::State;
 use tokio::io::AsyncWriteExt;
 
 #[tauri::command]
+#[specta::specta]
 pub async fn downloads_list(
     database: State<'_, Database>,
 ) -> Result<Vec<DownloadRecord>, CommandError> {
@@ -27,18 +28,19 @@ pub async fn downloads_list(
     .map_err(CommandError::database)
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, specta::Type)]
 struct DownloadRemovalFailure {
     id: String,
     message: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, specta::Type)]
 pub struct DownloadRemovalResult {
     failed: Vec<DownloadRemovalFailure>,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn download_remove_many(
     proxy: State<'_, crate::infrastructure::media_proxy::MediaProxy>,
     database: State<'_, Database>,
@@ -75,6 +77,7 @@ fn remove_downloads(connection: &rusqlite::Connection, ids: Vec<String>) -> Down
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn mobile_download_directory(app: tauri::AppHandle) -> Result<String, CommandError> {
     use tauri::Manager;
     let directory = app
@@ -86,69 +89,89 @@ pub fn mobile_download_directory(app: tauri::AppHandle) -> Result<String, Comman
     Ok(directory.to_string_lossy().into_owned())
 }
 
-#[cfg(target_os = "android")]
+// The signature is compiled on every platform so the binding exporter sees it.
+// Other platforms register the command too and return `UNSUPPORTED_PLATFORM`.
 #[tauri::command]
+#[specta::specta]
 pub async fn android_download_destination(
     app: tauri::AppHandle,
     action: String,
 ) -> Result<serde_json::Value, CommandError> {
-    tauri_plugin_android_player::download_destination(&app, &action)
-        .await
-        .map_err(CommandError::provider)
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, action);
+        Err(CommandError::validation("UNSUPPORTED_PLATFORM"))
+    }
+    #[cfg(target_os = "android")]
+    {
+        tauri_plugin_android_player::download_destination(&app, &action)
+            .await
+            .map_err(CommandError::provider)
+    }
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+// The signature is compiled on every platform so the binding exporter sees it.
+// Other platforms register the command too and return `UNSUPPORTED_PLATFORM`.
 #[tauri::command]
+#[specta::specta]
 pub async fn mobile_export_download(
     app: tauri::AppHandle,
     database: State<'_, Database>,
     download_id: String,
 ) -> Result<(), CommandError> {
-    use rusqlite::OptionalExtension;
-    use tauri::Manager;
-    let target: String = {
-        let connection = database
-            .0
-            .lock()
-            .map_err(|_| CommandError::database("数据库正忙"))?;
-        connection
-            .query_row(
-                "SELECT target_path FROM downloads WHERE id=?1 AND status='completed'",
-                [&download_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(CommandError::database)?
-            .ok_or_else(|| CommandError::validation("找不到已下载的歌曲"))?
-    };
-    let directory = app
-        .path()
-        .app_data_dir()
-        .map_err(CommandError::database)?
-        .join("downloads")
-        .canonicalize()
-        .map_err(CommandError::database)?;
-    let path = std::path::PathBuf::from(target)
-        .canonicalize()
-        .map_err(CommandError::database)?;
-    if !path.starts_with(directory) || !path.is_file() {
-        return Err(CommandError::validation("下载文件不可用"));
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = (app, database, download_id);
+        Err(CommandError::validation("UNSUPPORTED_PLATFORM"))
     }
-    #[cfg(target_os = "ios")]
-    return tauri_plugin_ios_player::export_download(&app, &path)
-        .await
-        .map_err(CommandError::database);
-    #[cfg(target_os = "android")]
-    tauri_plugin_android_player::save_download(&app, &path)
-        .await
-        .map_err(CommandError::provider)
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        use rusqlite::OptionalExtension;
+        use tauri::Manager;
+        let target: String = {
+            let connection = database
+                .0
+                .lock()
+                .map_err(|_| CommandError::database("数据库正忙"))?;
+            connection
+                .query_row(
+                    "SELECT target_path FROM downloads WHERE id=?1 AND status='completed'",
+                    [&download_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(CommandError::database)?
+                .ok_or_else(|| CommandError::validation("找不到已下载的歌曲"))?
+        };
+        let directory = app
+            .path()
+            .app_data_dir()
+            .map_err(CommandError::database)?
+            .join("downloads")
+            .canonicalize()
+            .map_err(CommandError::database)?;
+        let path = std::path::PathBuf::from(target)
+            .canonicalize()
+            .map_err(CommandError::database)?;
+        if !path.starts_with(directory) || !path.is_file() {
+            return Err(CommandError::validation("下载文件不可用"));
+        }
+        #[cfg(target_os = "ios")]
+        return tauri_plugin_ios_player::export_download(&app, &path)
+            .await
+            .map_err(CommandError::database);
+        #[cfg(target_os = "android")]
+        tauri_plugin_android_player::save_download(&app, &path)
+            .await
+            .map_err(CommandError::provider)
+    }
 }
 
 /// Arguments for [`download_track_v2`].
 ///
 /// Tauri deserializes command arguments one by one, so a parameter object is
 /// the only way to keep this command readable without an arity suppression.
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadTrackRequest {
     pub expected_account_session: String,
@@ -163,6 +186,7 @@ pub struct DownloadTrackRequest {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn download_track_v2(
     app: tauri::AppHandle,
     database: State<'_, Database>,
@@ -446,6 +470,7 @@ pub async fn download_track_v2(
 /// Deprecated flat-argument form of [`download_track_v2`], kept for plugin and
 /// older frontend builds. New callers must use the `_v2` command.
 #[tauri::command]
+#[specta::specta]
 #[expect(
     clippy::too_many_arguments,
     reason = "deprecated flat IPC shim; use download_track_v2"

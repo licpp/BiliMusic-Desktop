@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub const DORMANT_SECONDS: u64 = 7 * 24 * 60 * 60;
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Device {
     pub id: String,
@@ -16,7 +16,8 @@ pub struct Device {
     pub last_activity: Option<u64>,
     pub sources: BTreeMap<String, String>,
 }
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, specta::Type)]
+#[serde(rename = "DeviceStatus")]
 #[serde(rename_all = "camelCase")]
 pub enum Status {
     Ready,

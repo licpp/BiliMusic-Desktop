@@ -52,7 +52,7 @@ fn folder_update(
     Ok(lock)
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedFolder {
     folder_id: i64,
@@ -189,6 +189,7 @@ fn ensure_active(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_linked_create(
     database: State<'_, Database>,
     name: String,
@@ -230,6 +231,7 @@ pub async fn bili_linked_create(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn bili_linked_folder(
     database: State<'_, Database>,
     folder_id: i64,
@@ -240,7 +242,7 @@ pub fn bili_linked_folder(
     read(&connection, folder_id)
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedMatchedCover {
     track_id: String,
@@ -291,6 +293,7 @@ fn matched_covers(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn bili_linked_matched_covers(
     database: State<'_, Database>,
     bvids: Vec<String>,
@@ -375,6 +378,7 @@ fn save_folder(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_linked_refresh(
     database: State<'_, Database>,
     folder_id: i64,
@@ -507,6 +511,7 @@ pub(crate) async fn hydrate_synced_links(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_linked_change(
     database: State<'_, Database>,
     folder_id: i64,
@@ -582,6 +587,7 @@ pub async fn bili_linked_change(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_linked_remove_selected(
     database: State<'_, Database>,
     folder_id: i64,
@@ -704,7 +710,7 @@ pub async fn bili_linked_remove_selected(
     })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedRemoval {
     folder: LinkedFolder,
@@ -712,13 +718,14 @@ pub struct LinkedRemoval {
     failed: Vec<LinkedRemovalFailure>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 struct LinkedRemovalFailure {
     bvid: String,
     message: String,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn bili_linked_unlink(
     database: State<'_, Database>,
     folder_id: i64,

@@ -4,7 +4,7 @@ use tauri::Webview;
 #[cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))]
 use tauri::Manager;
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticEnvironment {
     os_name: Option<String>,
@@ -18,6 +18,7 @@ pub struct DiagnosticEnvironment {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn diagnostic_environment(webview: Webview) -> DiagnosticEnvironment {
     #[cfg(target_os = "android")]
     let native = tauri_plugin_android_player::diagnostic_environment(webview.app_handle()).await;
@@ -170,6 +171,7 @@ fn checked_profile(database: &Database, expected: &str) -> Result<String, &'stat
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn diagnostics_record(
     database: State<'_, Database>,
     diagnostics: State<'_, Diagnostics>,
@@ -201,6 +203,7 @@ pub fn diagnostics_record(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn diagnostics_recent(
     database: State<'_, Database>,
     diagnostics: State<'_, Diagnostics>,
@@ -217,6 +220,7 @@ pub async fn diagnostics_recent(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn diagnostics_clear(
     database: State<'_, Database>,
     diagnostics: State<'_, Diagnostics>,
@@ -231,6 +235,7 @@ pub async fn diagnostics_clear(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn diagnostics_ready(_app: tauri::AppHandle, diagnostics: State<'_, Diagnostics>) {
     if !diagnostics.webview_ready() {}
     #[cfg(target_os = "android")]
@@ -255,6 +260,7 @@ pub fn diagnostics_ready(_app: tauri::AppHandle, diagnostics: State<'_, Diagnost
 
 #[cfg(desktop)]
 #[tauri::command]
+#[specta::specta]
 pub async fn diagnostics_save_report(
     webview: Webview,
     app: tauri::AppHandle,

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 const MAX_COLLECTIONS: usize = 2000;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Collection {
     pub bvid: String,
@@ -14,13 +14,13 @@ pub struct Collection {
     #[serde(default)]
     pub note: String,
 }
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct Folder {
     pub id: String,
     pub name: String,
     pub scope: String,
 }
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct Collections {
     pub folders: Vec<Folder>,
     pub items: Vec<Collection>,
@@ -46,7 +46,7 @@ pub fn season_creator_reference(reference: &str) -> Option<String> {
     valid_reference(reference).then(|| format!("up:{mid}"))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionProgress {
     pub bvid: String,

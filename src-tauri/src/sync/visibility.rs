@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
     pub scope: String,

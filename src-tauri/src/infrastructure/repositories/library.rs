@@ -2,7 +2,7 @@ use super::track_cleanup::{LOCAL_TRACK_REFERENCE, SAVED_TRACK_REFERENCE};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackInput {
     pub id: String,
@@ -22,7 +22,7 @@ pub struct TrackInput {
     pub uploader_name: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackRecord {
     pub id: String,
@@ -44,7 +44,7 @@ pub struct TrackRecord {
     pub source_title_context: Option<crate::domain::source_title::SourceTitleContext>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataPatch {
     pub title: String,
@@ -53,7 +53,7 @@ pub struct MetadataPatch {
     pub cover_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackCheckpoint {
     pub seconds: f64,

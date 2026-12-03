@@ -15,7 +15,7 @@ const PATCH_LIMIT: usize = 200;
 pub type StorageRows = BTreeMap<String, StorageRow>;
 pub type LegacyStorage = BTreeMap<String, StorageRows>;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct StorageRow {
     pub value: Value,
@@ -29,7 +29,7 @@ pub struct StorageEntry {
     pub row: StorageRow,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct StoragePatch {
     #[serde(default)]

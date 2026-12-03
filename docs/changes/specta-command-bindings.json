@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "工具链升级：用 tauri-specta 生成命令层 TypeScript 绑定并校验漂移。",
+  "detail": "Rust command 的签名与 serde 类型成为唯一事实来源，生成的 src/services/bindings.gen.ts 提供 commands.* 与 DTO 类型；现有 generate_handler! 与 invoke 调用保持原样，旧命令及对应 _v2 命令继续双注册。新增 npm run bindings:update / bindings:check，CI 会重新生成并检查无 diff；两个移动端专属命令的签名改为全平台编译、函数体按平台裁剪，便于桌面导出。绑定工具链（tauri-specta、specta-typescript 与 tauri 的 specta feature）只作为测试依赖编译，不进入桌面、移动端和 OHOS 的普通构建。"
+}

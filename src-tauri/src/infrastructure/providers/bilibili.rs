@@ -119,7 +119,7 @@ pub enum ProviderError {
     InvalidVideoLink,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum VideoAccess {
     Paid,
@@ -160,7 +160,7 @@ impl ProviderError {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchPage {
     pub items: Vec<SearchItem>,
@@ -169,7 +169,7 @@ pub struct SearchPage {
     pub total: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchItem {
     pub published_at: Option<u64>,
@@ -183,7 +183,7 @@ pub struct SearchItem {
     pub description: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoParts {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -201,7 +201,7 @@ pub struct VideoParts {
     pub season: Option<SeasonSummary>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoPart {
     pub cid: i64,
@@ -212,7 +212,7 @@ pub struct VideoPart {
     pub first_frame_url: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackSource {
     pub quality_id: u32,
@@ -223,7 +223,7 @@ pub struct PlaybackSource {
     pub bandwidth: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoSource {
     pub video_url: String,
@@ -233,7 +233,7 @@ pub struct VideoSource {
     pub bandwidth: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DanmakuItem {
     pub time_seconds: f64,
@@ -243,14 +243,14 @@ pub struct DanmakuItem {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct QrLogin {
     pub key: String,
     pub url: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct QrLoginStatus {
     pub status: String,
@@ -259,7 +259,7 @@ pub struct QrLoginStatus {
     pub cookie_header: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountProfile {
     pub logged_in: bool,
@@ -278,14 +278,14 @@ pub struct AccountProfile {
     pub vip_label: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct FavoriteFolder {
     pub id: i64,
     pub title: String,
     pub media_count: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct FavoriteVideo {
     #[serde(default)]
     pub pubtime: Option<u64>,
@@ -305,7 +305,7 @@ pub struct FavoriteVideo {
     pub attr: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct FavoritePage {
     #[serde(default)]
     pub medias: Option<Vec<FavoriteVideo>>,
@@ -318,7 +318,7 @@ struct FavoriteFoldersData {
     list: Option<Vec<FavoriteFolder>>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscribedSeason {
     pub reference: String,
@@ -328,7 +328,7 @@ pub struct SubscribedSeason {
     pub video_count: Option<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscribedSeasonPage {
     pub items: Vec<SubscribedSeason>,

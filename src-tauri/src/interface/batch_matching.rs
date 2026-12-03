@@ -16,7 +16,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchSnapshot {
     session: String,
@@ -38,6 +38,7 @@ pub(super) fn pair_version(c: &Connection, track_id: &str) -> Result<String, Com
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn lyric_match_version(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -299,6 +300,7 @@ pub(super) fn save_manual_pair(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn batch_match_snapshot(
     database: State<'_, Database>,
     track_id: String,
@@ -308,7 +310,7 @@ pub fn batch_match_snapshot(
     snapshot(&c, &track_id, allow_missing.unwrap_or(false))
 }
 /// Arguments for [`batch_match_commit_v2`].
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchMatchCommitRequest {
     pub track_id: String,
@@ -321,6 +323,7 @@ pub struct BatchMatchCommitRequest {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn batch_match_commit_v2(
     database: State<'_, Database>,
     request: BatchMatchCommitRequest,
@@ -360,6 +363,7 @@ pub fn batch_match_commit_v2(
 /// Deprecated flat-argument form of [`batch_match_commit_v2`], kept for plugin
 /// and older frontend builds. New callers must use the `_v2` command.
 #[tauri::command]
+#[specta::specta]
 #[expect(
     clippy::too_many_arguments,
     reason = "deprecated flat IPC shim; use batch_match_commit_v2"

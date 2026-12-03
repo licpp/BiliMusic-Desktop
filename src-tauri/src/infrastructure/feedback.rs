@@ -45,19 +45,19 @@ pub enum FeedbackError {
     },
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 pub struct FeedbackPolicy {
     pub version: String,
     pub title: String,
     pub sections: Vec<[String; 2]>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 pub struct FeedbackReceipt {
     pub id: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum FeedbackStatusValue {
     New,
@@ -66,7 +66,7 @@ pub enum FeedbackStatusValue {
     Closed,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackStatus {
     pub id: String,
@@ -91,7 +91,7 @@ pub struct FeedbackStatus {
     resolution_history: Vec<FeedbackResolutionHistory>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 struct FeedbackReply {
     id: String,
@@ -99,7 +99,7 @@ struct FeedbackReply {
     created_at: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 struct FeedbackFollowUp {
     id: String,
@@ -117,14 +117,14 @@ pub struct FeedbackUpdate {
     pub update_revision: String,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum FeedbackResolutionAnswer {
     Resolved,
     Unresolved,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 struct FeedbackResolutionCheck {
     completion_revision: String,
@@ -134,7 +134,7 @@ struct FeedbackResolutionCheck {
     answered_at: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 struct FeedbackResolutionHistory {
     completion_revision: String,
@@ -145,7 +145,7 @@ struct FeedbackResolutionHistory {
     reason: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FeedbackDiagnostic {
     schema_version: u32,
@@ -216,7 +216,7 @@ impl FeedbackDiagnostic {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackImageInput {
     // Original filenames are unnecessary and may contain user information.
@@ -224,7 +224,7 @@ pub struct FeedbackImageInput {
     pub base64: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackEnvironment {
     system: String,

@@ -7,7 +7,7 @@ const FEED_PATH: &str = "/x/web-interface/wbi/index/top/feed/rcmd";
 const PAGE_SIZE: u32 = 20;
 
 #[cfg(any(not(feature = "external-desktop-plugins"), test))]
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedPage {
     items: Vec<SearchItem>,

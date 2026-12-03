@@ -8,6 +8,7 @@ use serde::Serialize;
 use tauri::State;
 
 #[tauri::command]
+#[specta::specta]
 pub fn collection_progress(
     database: State<'_, Database>,
     reference: String,
@@ -21,6 +22,7 @@ pub fn collection_progress(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playback_position(
     app: tauri::AppHandle,
     database: State<'_, Database>,
@@ -60,6 +62,7 @@ pub fn playback_position(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playback_checkpoint(
     database: State<'_, Database>,
     track_id: String,
@@ -166,7 +169,7 @@ mod resume_checkpoint_tests {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackPlan {
     pub url: String,
@@ -207,6 +210,7 @@ enum PlaybackStartup {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn track_playback_url(
     database: State<'_, Database>,
     provider: State<'_, BilibiliProvider>,
@@ -230,6 +234,7 @@ pub async fn track_playback_url(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn track_playback_plan(
     database: State<'_, Database>,
     provider: State<'_, BilibiliProvider>,

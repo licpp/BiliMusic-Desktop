@@ -201,7 +201,7 @@ impl FrontendBridge {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ManifestView {
     manifest: Value,
@@ -857,6 +857,7 @@ fn safe_mode_path(app: &AppHandle) -> Result<std::path::PathBuf, PluginFailure> 
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn extension_safe_mode(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -866,6 +867,7 @@ pub fn extension_safe_mode(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_set_safe_mode(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -900,6 +902,7 @@ pub(super) fn current_account(app: &AppHandle) -> Result<String, PluginFailure> 
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_active(
     window: WebviewWindow,
     registry: State<'_, PluginRegistry>,
@@ -925,7 +928,7 @@ pub async fn extension_active(
         .collect()
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeStatus {
     running: bool,
@@ -934,6 +937,7 @@ pub struct RuntimeStatus {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_runtime_status(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -967,6 +971,7 @@ pub async fn extension_runtime_status(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_retry_runtime(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -989,6 +994,7 @@ pub async fn extension_retry_runtime(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_theme(
     window: WebviewWindow,
     registry: State<'_, PluginRegistry>,
@@ -1007,6 +1013,7 @@ pub async fn extension_theme(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_icon_theme(
     window: WebviewWindow,
     registry: State<'_, PluginRegistry>,
@@ -1040,6 +1047,7 @@ pub async fn extension_icon_theme(
 
 #[cfg(desktop)]
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_current_icon_theme(
     window: WebviewWindow,
     registry: State<'_, PluginRegistry>,
@@ -1066,6 +1074,7 @@ pub async fn extension_current_icon_theme(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn extension_task_scope(
     window: WebviewWindow,
     database: State<'_, Database>,
@@ -1192,6 +1201,7 @@ async fn call_provider(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_dispatch(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -1291,6 +1301,7 @@ pub async fn extension_dispatch(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn extension_complete(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -1315,6 +1326,7 @@ pub fn extension_complete(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn extension_focus_main(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -1346,6 +1358,7 @@ pub fn extension_focus_main(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_stop_all(
     window: WebviewWindow,
     host: State<'_, PluginHost>,

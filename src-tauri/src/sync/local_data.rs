@@ -11,21 +11,21 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tauri::State;
 
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug, specta::Type)]
 #[serde(rename_all = "lowercase")]
 enum Scope {
     Account,
     Guest,
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Deserialize, PartialEq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ImportMode {
     Merge,
     Overwrite,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportResult {
     safety_snapshot_path: String,
@@ -91,6 +91,7 @@ fn restore(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn local_data_build_bundle(
     database: State<'_, Database>,
     expected_epoch: String,
@@ -99,6 +100,7 @@ pub fn local_data_build_bundle(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn local_data_export_to_directory(
     database: State<'_, Database>,
     directory: String,
@@ -110,12 +112,14 @@ pub fn local_data_export_to_directory(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn local_data_preview_import_directory(directory: String) -> Result<files::Preview, String> {
     let (manifest, backup) = files::read_directory(Path::new(&directory))?;
     local_data_preview_import_payload(manifest, backup)
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn local_data_preview_import_payload(
     manifest_json: String,
     backup_json: String,
@@ -124,6 +128,7 @@ pub fn local_data_preview_import_payload(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn local_data_import_directory(
     database: State<'_, Database>,
     state: State<'_, SyncState>,
@@ -146,6 +151,7 @@ pub async fn local_data_import_directory(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn local_data_import_payload(
     database: State<'_, Database>,
     state: State<'_, SyncState>,

@@ -81,20 +81,20 @@ struct SubmitRating<'a> {
     key: &'a str,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, specta::Type)]
 struct RatingSummary {
     average: f64,
     count: u64,
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, Deserialize, Serialize, specta::Type)]
 struct PublicStats {
     counts: BTreeMap<String, u64>,
     ratings: BTreeMap<String, RatingSummary>,
     available: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MarketStats {
     #[serde(flatten)]
@@ -102,7 +102,7 @@ pub struct MarketStats {
     my_ratings: BTreeMap<String, u8>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct Rated {
     #[serde(flatten)]
     summary: RatingSummary,

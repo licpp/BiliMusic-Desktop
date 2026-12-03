@@ -26,7 +26,7 @@ use crate::interface::error::CommandError;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Health {
     app: &'static str,
@@ -34,7 +34,7 @@ pub struct Health {
     schema_version: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LibrarySummary {
     tracks: i64,
@@ -43,6 +43,7 @@ pub struct LibrarySummary {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn app_health(database: State<'_, Database>) -> Result<Health, String> {
     let connection = database.0.lock().map_err(|_| "database lock poisoned")?;
     let schema_version = connection
@@ -56,6 +57,7 @@ pub fn app_health(database: State<'_, Database>) -> Result<Health, String> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn library_summary(database: State<'_, Database>) -> Result<LibrarySummary, String> {
     let connection = database.0.lock().map_err(|_| "database lock poisoned")?;
     let count = |table: &str| {
@@ -71,6 +73,7 @@ pub fn library_summary(database: State<'_, Database>) -> Result<LibrarySummary, 
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn library_record_play(
     database: State<'_, Database>,
     track: TrackInput,
@@ -84,6 +87,7 @@ pub fn library_record_play(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn library_tracks(
     database: State<'_, Database>,
     favorites_only: Option<bool>,
@@ -102,6 +106,7 @@ pub fn library_tracks(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn library_recent(database: State<'_, Database>) -> Result<Vec<TrackRecord>, CommandError> {
     let connection = database
         .0
@@ -111,6 +116,7 @@ pub fn library_recent(database: State<'_, Database>) -> Result<Vec<TrackRecord>,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn library_toggle_favorite(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -131,6 +137,7 @@ pub fn library_toggle_favorite(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn library_update_metadata(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -150,6 +157,7 @@ pub fn library_update_metadata(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn library_history_presence(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -159,6 +167,7 @@ pub fn library_history_presence(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn library_remove_history(
     database: State<'_, Database>,
     sync: State<'_, crate::sync::SyncState>,
@@ -182,6 +191,7 @@ fn validate_history_ids(ids: &[String]) -> Result<(), CommandError> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_search_suggestions(
     provider: State<'_, BilibiliProvider>,
     keyword: String,
@@ -193,6 +203,7 @@ pub async fn bili_search_suggestions(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_search(
     provider: State<'_, BilibiliProvider>,
     database: State<'_, Database>,
@@ -224,6 +235,7 @@ pub async fn bili_search(
 
 #[cfg(any(not(feature = "external-desktop-plugins"), test))]
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_personalized_feed(
     provider: State<'_, BilibiliProvider>,
     database: State<'_, Database>,
@@ -241,6 +253,7 @@ pub async fn bili_personalized_feed(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn search_history_list(database: State<'_, Database>) -> Result<Vec<String>, CommandError> {
     let connection = database
         .0
@@ -250,6 +263,7 @@ pub fn search_history_list(database: State<'_, Database>) -> Result<Vec<String>,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn search_history_clear(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -263,6 +277,7 @@ pub fn search_history_clear(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlists_list(database: State<'_, Database>) -> Result<Vec<PlaylistRecord>, CommandError> {
     let connection = database
         .0
@@ -279,6 +294,7 @@ pub fn playlists_list(database: State<'_, Database>) -> Result<Vec<PlaylistRecor
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_create(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -297,6 +313,7 @@ pub fn playlist_create(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_tracks(
     database: State<'_, Database>,
     playlist_id: String,
@@ -309,6 +326,7 @@ pub fn playlist_tracks(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_reorder(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -333,6 +351,7 @@ pub fn playlist_reorder(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_replace_video(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -363,6 +382,7 @@ pub fn playlist_replace_video(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_add_track(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -379,6 +399,7 @@ pub fn playlist_add_track(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_add_tracks(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -404,6 +425,7 @@ pub fn playlist_add_tracks(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_remove_track(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -420,6 +442,7 @@ pub fn playlist_remove_track(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_remove_tracks(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -437,6 +460,7 @@ pub fn playlist_remove_tracks(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_delete(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -454,6 +478,7 @@ pub fn playlist_delete(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_video_description(
     provider: State<'_, BilibiliProvider>,
     bvid: String,
@@ -468,6 +493,7 @@ pub async fn bili_video_description(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_video_parts(
     provider: State<'_, BilibiliProvider>,
     database: State<'_, Database>,
@@ -520,6 +546,7 @@ fn video_request_priority(background: Option<bool>, resume: Option<bool>) -> Req
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_video_pagelist(
     provider: State<'_, BilibiliProvider>,
     bvid: String,
@@ -536,6 +563,7 @@ pub async fn bili_video_pagelist(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_playback_source(
     database: State<'_, Database>,
     provider: State<'_, BilibiliProvider>,
@@ -575,6 +603,7 @@ pub async fn bili_playback_source(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_warm_playback(
     provider: State<'_, BilibiliProvider>,
     database: State<'_, Database>,
@@ -622,7 +651,7 @@ pub async fn bili_warm_playback(
 }
 
 /// Arguments for [`bili_video_source_v2`].
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BiliVideoSourceRequest {
     pub bvid: String,
@@ -632,6 +661,7 @@ pub struct BiliVideoSourceRequest {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_video_source_v2(
     app: tauri::AppHandle,
     database: State<'_, Database>,
@@ -688,6 +718,7 @@ pub async fn bili_video_source_v2(
 /// Deprecated flat-argument form of [`bili_video_source_v2`], kept for plugin
 /// and older frontend builds. New callers must use the `_v2` command.
 #[tauri::command]
+#[specta::specta]
 #[expect(
     clippy::too_many_arguments,
     reason = "deprecated flat IPC shim; use bili_video_source_v2"
@@ -721,6 +752,7 @@ pub async fn bili_video_source(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_danmaku(
     provider: State<'_, BilibiliProvider>,
     cid: i64,
@@ -732,6 +764,7 @@ pub async fn bili_danmaku(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_comment_emotes(
     provider: State<'_, BilibiliProvider>,
 ) -> Result<serde_json::Value, CommandError> {
@@ -742,6 +775,7 @@ pub async fn bili_comment_emotes(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_comments(
     provider: State<'_, BilibiliProvider>,
     aid: i64,
@@ -757,6 +791,7 @@ pub async fn bili_comments(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_comment_replies(
     provider: State<'_, BilibiliProvider>,
     aid: i64,
@@ -773,6 +808,7 @@ pub async fn bili_comment_replies(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_comment_reply_page(
     provider: State<'_, BilibiliProvider>,
     aid: i64,
@@ -794,6 +830,7 @@ pub async fn bili_comment_reply_page(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_comment_like(
     provider: State<'_, BilibiliProvider>,
     aid: i64,
@@ -810,6 +847,7 @@ pub async fn bili_comment_like(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_comment_reply(
     provider: State<'_, BilibiliProvider>,
     aid: i64,
@@ -828,6 +866,7 @@ pub async fn bili_comment_reply(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn lyrics_search(
     provider: State<'_, LrclibProvider>,
     database: State<'_, Database>,
@@ -902,13 +941,14 @@ pub async fn lyrics_search(
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct LyricSearchResult {
     candidates: Vec<LyricCandidate>,
     warning: Option<String>,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn metadata_catalog_search(
     provider: State<'_, MusicCatalogProvider>,
     title: String,
@@ -929,6 +969,7 @@ pub async fn metadata_catalog_search(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn lyrics_get(
     database: State<'_, Database>,
     track_id: String,
@@ -941,6 +982,7 @@ pub fn lyrics_get(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn lyrics_complete_selected(
     database: State<'_, Database>,
     track_id: String,
@@ -968,6 +1010,7 @@ pub fn lyrics_complete_selected(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn lyrics_restore_selected(
     provider: State<'_, LrclibProvider>,
     lyric_provider: String,
@@ -980,6 +1023,7 @@ pub async fn lyrics_restore_selected(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn lyrics_save(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -1020,6 +1064,7 @@ pub fn lyrics_save(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn lyrics_save_with_metadata(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -1039,6 +1084,7 @@ pub fn lyrics_save_with_metadata(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn lyrics_clear(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -1053,6 +1099,7 @@ pub fn lyrics_clear(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn lyrics_set_bias(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -1082,7 +1129,7 @@ pub fn lyrics_set_bias(
     Ok(LyricBiasWrite::Conflict { lyrics })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum LyricBiasWrite {
     Saved { lyrics: StoredLyrics },
@@ -1090,6 +1137,7 @@ pub enum LyricBiasWrite {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn library_save_track(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -1105,6 +1153,7 @@ pub fn library_save_track(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn playlist_rename(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -1143,6 +1192,7 @@ pub(crate) fn validate_track(track: &TrackInput) -> Result<(), CommandError> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn app_check_update(
     app: tauri::AppHandle,
     state: State<'_, crate::infrastructure::update_install::UpdateState>,
@@ -1151,21 +1201,25 @@ pub async fn app_check_update(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn app_open_download_page(app: tauri::AppHandle) -> Result<(), CommandError> {
     open_external_page(&app, crate::infrastructure::updates::DOWNLOAD_PAGE).await
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn app_open_release_notes(app: tauri::AppHandle) -> Result<(), CommandError> {
     open_external_page(&app, crate::infrastructure::updates::RELEASE_NOTES_PAGE).await
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn bili_open_verification_page(app: tauri::AppHandle) -> Result<(), CommandError> {
     open_external_page(&app, "https://www.bilibili.com/").await
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn feedback_open_link(
     app: tauri::AppHandle,
     destination: &str,
@@ -1193,6 +1247,7 @@ async fn open_external_page(app: &tauri::AppHandle, url: &'static str) -> Result
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn collections_list(
     database: State<'_, Database>,
 ) -> Result<crate::infrastructure::repositories::collections::Collections, String> {
@@ -1200,6 +1255,7 @@ pub fn collections_list(
     crate::infrastructure::repositories::collections::list(&c).map_err(|e| e.to_string())
 }
 #[tauri::command]
+#[specta::specta]
 pub fn collections_import_seasons(
     database: State<'_, Database>,
     expected_account_session: String,
@@ -1210,6 +1266,7 @@ pub fn collections_import_seasons(
     collections::import_seasons(&mut c, &items).map_err(CommandError::database)
 }
 #[tauri::command]
+#[specta::specta]
 pub fn collections_change(
     database: State<'_, Database>,
     action: String,

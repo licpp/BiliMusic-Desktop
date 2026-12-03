@@ -13,7 +13,7 @@ pub enum CatalogError {
     Unavailable,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogCandidate {
     pub track_id: String,

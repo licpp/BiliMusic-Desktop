@@ -74,7 +74,7 @@ thread_local! {
     static VIEWS: RefCell<HashMap<String, RenderedPage>> = RefCell::new(HashMap::new());
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct PageBounds {
     x: f64,
@@ -83,7 +83,7 @@ pub struct PageBounds {
     height: f64,
 }
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum PageMotion {
     Exit,

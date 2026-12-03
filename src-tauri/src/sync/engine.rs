@@ -44,12 +44,12 @@ pub struct Selected {
     token: String,
     choices: Facts,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, specta::Type)]
 pub struct CandidateOption {
     pub cell: Cell,
     pub label: String,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, specta::Type)]
 pub struct ConflictMenu {
     pub token: String,
     pub options: BTreeMap<String, Vec<CandidateOption>>,

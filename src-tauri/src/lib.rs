@@ -1,5 +1,7 @@
 #[cfg(target_os = "android")]
 mod android_playback;
+#[cfg(all(test, desktop))]
+mod bindings;
 #[cfg(desktop)]
 mod desktop_media;
 mod domain;
@@ -488,9 +490,7 @@ pub fn run() {
             interface::commands::lyrics_save_with_metadata,
             interface::commands::lyrics_set_bias,
             interface::downloads::mobile_download_directory,
-            #[cfg(target_os = "android")]
             interface::downloads::android_download_destination,
-            #[cfg(any(target_os = "android", target_os = "ios"))]
             interface::downloads::mobile_export_download,
             window_lifecycle::window_close_to_tray,
             interface::downloads::downloads_list,

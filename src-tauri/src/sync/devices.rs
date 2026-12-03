@@ -28,7 +28,7 @@ struct Retirement {
     writer: String,
     retired: bool,
 }
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     #[serde(flatten)]
@@ -250,6 +250,7 @@ pub async fn after_sync(db: &Database, cfg: &Config, secret: &Secret) -> Result<
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_devices(
     app: AppHandle,
     database: State<'_, Database>,
@@ -277,6 +278,7 @@ pub async fn sync_devices(
     )
 }
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_retire_device(
     app: AppHandle,
     database: State<'_, Database>,

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 const MAX_PACKAGES: usize = 32;
 const MAX_SEARCH_STEPS: usize = 4096;
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallPlan {
     pub id: String,
@@ -18,7 +18,7 @@ pub struct InstallPlan {
     pub skipped: BTreeMap<String, String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanItem {
     pub id: String,
@@ -31,7 +31,7 @@ pub struct PlanItem {
     pub permissions: Vec<PermissionRequest>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlanConsent {
     pub id: String,

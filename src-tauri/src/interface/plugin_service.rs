@@ -78,7 +78,7 @@ enum Credential {
     },
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct ConnectionInfo {
     provider: String,
     label: String,
@@ -87,7 +87,7 @@ pub struct ConnectionInfo {
     prompt_label: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct NativeConnection {
     reference: String,
     provider: String,
@@ -339,6 +339,7 @@ impl PluginServices {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_account_info(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -365,6 +366,7 @@ pub async fn extension_account_info(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_account_list(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -390,6 +392,7 @@ pub async fn extension_account_list(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_account_connect(
     window: WebviewWindow,
     instance: String,
@@ -446,6 +449,7 @@ pub async fn extension_account_connect(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_account_disconnect(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -473,6 +477,7 @@ pub async fn extension_account_disconnect(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_account_request(
     window: WebviewWindow,
     instance: String,

@@ -290,6 +290,7 @@ async fn on_page(app: AppHandle, scope: Arc<PageScope>, call: PageRequest) -> Re
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_open_view(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -420,7 +421,7 @@ pub async fn extension_open_view(
     result
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewLayout {
     revision: u64,
@@ -432,6 +433,7 @@ pub struct ViewLayout {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_layout_view(
     window: WebviewWindow,
     instance: String,
@@ -465,6 +467,7 @@ pub async fn extension_layout_view(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_close_view(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -482,6 +485,7 @@ pub async fn extension_close_view(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_post_view(
     window: WebviewWindow,
     host: State<'_, PluginHost>,
@@ -510,6 +514,7 @@ pub async fn extension_post_view(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn extension_view_appearance(
     window: WebviewWindow,
     host: State<'_, PluginHost>,

@@ -72,7 +72,7 @@ fn valid_actor(a: &str) -> bool {
         || a.strip_prefix("legacy:")
             .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, specta::Type)]
 #[serde(
     tag = "type",
     content = "value",

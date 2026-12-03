@@ -186,14 +186,14 @@ struct StoredSettings {
 #[serde(transparent)]
 pub struct Settings(BTreeMap<String, StoredSettings>);
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SettingsUpdate {
     expected_revision: String,
     patch: Values,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, specta::Type)]
 pub struct SettingsSnapshot {
     pub version: u32,
     pub revision: String,

@@ -26,14 +26,14 @@ use tauri::{AppHandle, State, Webview};
 
 static SUBMIT_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackAccount {
     uid: String,
     account_session: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackInput {
     category: String,
@@ -53,7 +53,7 @@ pub struct FeedbackInput {
     diagnostic: Option<FeedbackDiagnostic>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FeedbackFollowUpInput {
     request_id: String,
@@ -63,7 +63,7 @@ pub struct FeedbackFollowUpInput {
     images: Vec<FeedbackImageInput>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackedFeedbackUpdate {
     local_id: String,
@@ -75,6 +75,7 @@ fn anonymous_default() -> bool {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn get_feedback_policy(webview: Webview) -> Result<FeedbackPolicy, CommandError> {
     require_main_window(&webview)?;
     FeedbackClient::new()
@@ -85,6 +86,7 @@ pub async fn get_feedback_policy(webview: Webview) -> Result<FeedbackPolicy, Com
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn feedback_account(
     webview: Webview,
     database: State<'_, Database>,
@@ -95,6 +97,7 @@ pub fn feedback_account(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn preview_feedback_diagnostic(
     webview: Webview,
     database: State<'_, Database>,
@@ -159,6 +162,7 @@ fn feedback_diagnostic_unavailable() -> CommandError {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn submit_app_feedback(
     app: AppHandle,
     webview: Webview,
@@ -343,6 +347,7 @@ fn record_receipt(c: &rusqlite::Connection, local_id: &str, id: &str) -> Result<
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn list_tracked_feedback(
     webview: Webview,
     database: State<'_, Database>,
@@ -362,6 +367,7 @@ fn tracked_feedback(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn get_tracked_feedback_updates(
     webview: Webview,
     database: State<'_, Database>,
@@ -413,6 +419,7 @@ async fn tracked_feedback_updates(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn get_tracked_feedback_status(
     webview: Webview,
     database: State<'_, Database>,
@@ -441,6 +448,7 @@ async fn tracked_feedback_status(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn confirm_tracked_feedback(
     webview: Webview,
     database: State<'_, Database>,
@@ -460,6 +468,7 @@ pub async fn confirm_tracked_feedback(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn submit_tracked_feedback_follow_up(
     webview: Webview,
     database: State<'_, Database>,

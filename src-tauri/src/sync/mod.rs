@@ -77,7 +77,7 @@ impl SyncState {
         token
     }
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Config {
     pub enabled: bool,
@@ -107,7 +107,8 @@ impl Default for Config {
         }
     }
 }
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
+#[serde(rename = "SyncStatus")]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub visibility_error: Option<String>,
@@ -121,7 +122,8 @@ pub struct Status {
     pub records: usize,
     pub bytes: usize,
 }
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
+#[serde(rename = "SyncOutcome")]
 #[serde(rename_all = "camelCase")]
 pub struct Outcome {
     pub skipped: bool,
@@ -222,6 +224,7 @@ fn secret(
     }
 }
 #[tauri::command]
+#[specta::specta]
 pub fn sync_status(database: State<'_, Database>) -> Result<Status, String> {
     let c = database.0.lock().map_err(|_| "数据库正忙")?;
     let mut cfg = config_from_connection(&c)?.unwrap_or_default();
@@ -282,7 +285,7 @@ fn sync_area_error(c: &rusqlite::Connection, key: &str) -> Result<Option<String>
     .map(Option::flatten)
 }
 /// Arguments for [`sync_connect_v2`].
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncConnectRequest {
     pub settings: Config,
@@ -292,6 +295,7 @@ pub struct SyncConnectRequest {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_connect_v2(
     app: AppHandle,
     database: State<'_, Database>,
@@ -401,6 +405,7 @@ pub async fn sync_connect_v2(
 /// Deprecated flat-argument form of [`sync_connect_v2`], kept for plugin and
 /// older frontend builds. New callers must use the `_v2` command.
 #[tauri::command]
+#[specta::specta]
 #[expect(
     clippy::too_many_arguments,
     reason = "deprecated flat IPC shim; use sync_connect_v2"
@@ -432,6 +437,7 @@ pub async fn sync_connect(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_pause(
     database: State<'_, Database>,
     state: State<'_, SyncState>,
@@ -447,6 +453,7 @@ pub async fn sync_pause(
     save(&database, &c)
 }
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_disconnect(
     app: AppHandle,
     database: State<'_, Database>,
@@ -499,6 +506,7 @@ fn preserve_history(base: &mut Snapshot, local: &mut Snapshot, remote: &Snapshot
     }
 }
 #[tauri::command]
+#[specta::specta]
 pub fn sync_conflict_options(
     database: State<'_, Database>,
 ) -> Result<engine::ConflictMenu, String> {
@@ -515,6 +523,7 @@ pub fn sync_conflict_options(
     engine::get(&c, &target, "conflict-menu")?.ok_or("请先预览同步冲突".into())
 }
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_now(
     app: AppHandle,
     database: State<'_, Database>,
@@ -818,6 +827,7 @@ async fn sync_now_inner(
     Err("其它设备正在修改，请稍后重新同步".into())
 }
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_import_guest(
     database: State<'_, Database>,
     state: State<'_, SyncState>,
@@ -838,6 +848,7 @@ pub async fn sync_import_guest(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_hydrate_sources(
     database: State<'_, Database>,
     provider: State<'_, BilibiliProvider>,
@@ -874,6 +885,7 @@ pub async fn sync_hydrate_sources(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn sync_current_track(
     database: State<'_, Database>,
     track_id: String,
@@ -883,6 +895,7 @@ pub fn sync_current_track(
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_export(
     database: State<'_, Database>,
     state: State<'_, SyncState>,
@@ -906,6 +919,7 @@ pub async fn sync_export(
     Ok(path.to_string_lossy().into())
 }
 #[tauri::command]
+#[specta::specta]
 pub async fn sync_delete_cloud(
     app: AppHandle,
     database: State<'_, Database>,
@@ -937,7 +951,7 @@ pub async fn sync_delete_cloud(
     Ok(())
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryPresence {
     pub can_sync: bool,

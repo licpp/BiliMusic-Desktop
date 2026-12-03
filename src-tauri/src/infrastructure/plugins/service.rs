@@ -18,7 +18,7 @@ const RESERVED_OAUTH_ARGUMENTS: &[&str] = &[
     "code_challenge_method",
 ];
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ServiceDescriptor {
     pub id: String,
@@ -27,7 +27,7 @@ pub struct ServiceDescriptor {
     pub routes: Vec<ServiceRoute>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, specta::Type)]
 #[serde(
     tag = "kind",
     rename_all = "kebab-case",
@@ -47,7 +47,7 @@ pub enum ServiceAuth {
     },
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ServiceRoute {
     pub id: String,

@@ -76,7 +76,7 @@ pub(super) fn platform_permission(name: &str, platform: Platform) -> bool {
         }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Grant {
     pub name: String,
@@ -84,7 +84,7 @@ pub struct Grant {
     pub scope: Option<Value>,
 }
 
-#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PermissionRequest {
     pub name: String,
@@ -140,7 +140,7 @@ fn valid_permissions(requests: &[PermissionRequest], targets: &[Platform]) -> bo
     })
 }
 
-#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Dependency {
     pub id: String,
@@ -178,7 +178,7 @@ fn valid_dependencies(dependencies: &[Dependency], supported: &[Platform]) -> bo
         })
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExecutableManifest {
     format: String,
@@ -228,7 +228,7 @@ impl ExecutablePlugin {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesktopCatalog {
     schema_version: u8,
@@ -249,7 +249,7 @@ pub struct DesktopCatalog {
     pub service_descriptors: Vec<ServiceDescriptor>,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopEntry {
     pub id: String,
@@ -265,7 +265,7 @@ pub struct DesktopEntry {
     pub releases: Vec<DesktopRelease>,
 }
 
-#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesktopRelease {
     pub format: String,

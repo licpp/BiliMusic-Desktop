@@ -4,13 +4,13 @@ use serde::Serialize;
 #[cfg(any(windows, target_os = "macos", test))]
 use std::collections::{HashMap, HashSet};
 
-#[derive(Default, Debug, Serialize)]
+#[derive(Default, Debug, Serialize, specta::Type)]
 pub struct Registration {
     pub registered: Vec<String>,
     pub errors: Vec<BindingError>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, specta::Type)]
 pub struct BindingError {
     pub action: String,
     pub message: String,

@@ -45,7 +45,7 @@ pub struct Channel {
     pub id: Option<String>,
     pub url: Option<String>,
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateRelease {
     pub version: String,

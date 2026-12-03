@@ -10,7 +10,7 @@ const FONT: &[&str] = &["ui", "lyrics", "mono"];
 const ICON: &[&str] = &["play", "pause", "previous", "next", "queue"];
 const BACKGROUND: &[&str] = &["app", "player", "lyrics"];
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct ThemeView {
     id: String,
     document: Value,

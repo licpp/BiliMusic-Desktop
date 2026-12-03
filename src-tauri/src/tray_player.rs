@@ -22,7 +22,8 @@ fn opens_player(
             || (right_click_opens_player && button == MouseButton::Right))
 }
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize, specta::Type)]
+#[serde(rename = "TraySnapshot")]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub id: Option<String>,
@@ -220,6 +221,7 @@ pub fn update(app: &AppHandle, snapshot: &Snapshot) {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn tray_player_snapshot(window: WebviewWindow) -> Result<Snapshot, String> {
     if window.label() != LABEL {
         return Err("Invalid tray player window".into());
@@ -232,7 +234,7 @@ pub fn tray_player_snapshot(window: WebviewWindow) -> Result<Snapshot, String> {
         .map_err(|e| e.to_string())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", tag = "action")]
 pub enum Action {
     Dismiss,
@@ -244,6 +246,7 @@ pub enum Action {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn tray_player_action(window: WebviewWindow, action: Action) -> Result<(), String> {
     if window.label() != LABEL {
         return Err("Invalid tray player window".into());
