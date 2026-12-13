@@ -1,0 +1,6 @@
+{
+  "kind": "internal",
+  "platforms": ["all"],
+  "summary": "修复官网 app.js 的格式化，恢复主分支的格式检查。",
+  "detail": "CNB 下载渠道调整引入的数组字面量跨行写法不符合 oxfmt 排版，格式检查在 b69fb7e0 之后失败；合回单行后与相邻条目一致。"
+}
