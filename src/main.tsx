@@ -164,3 +164,4 @@ import './styles/theme-material.css'
 import './styles/material-roles.css'
 
 import './shared/viewport.css'
+import './features/player/skins/player-skins.css'
