@@ -80,7 +80,7 @@ export function LargeControls() {
           <SkipBack />
         </ThemeControlIcon>
       </button>
-      <button className="large-play" data-theme-part="button" data-theme-variant="plain" data-visual-control="playPause" data-visual-binding="playPause" data-primary-focus aria-label={status === 'playing' || busy ? '暂停' : '播放'} disabled={!current} onClick={() => void usePlayerStore.getState().toggle()}>
+      <button className="large-play" data-theme-part="button" data-theme-variant="playback" data-visual-control="playPause" data-visual-binding="playPause" data-primary-focus aria-label={status === 'playing' || busy ? '暂停' : '播放'} disabled={!current} onClick={() => void usePlayerStore.getState().toggle()}>
         {busy ? (
           <LoaderCircle className="spin" />
         ) : status === 'playing' ? (
@@ -544,7 +544,9 @@ export function LargePlayer({
             )}
           </div>
         ) : (
-          <Artwork adaptAspect variant="progressive" className="large-player-cover" src={current.coverUrl} onAspectRatio={ratio => setCoverAspect({url: current.coverUrl, ratio})} />
+          <span className="large-player-cover" data-theme-part="cover-frame">
+            <Artwork adaptAspect variant="progressive" className="large-player-cover-artwork" src={current.coverUrl} onAspectRatio={ratio => setCoverAspect({url: current.coverUrl, ratio})} />
+          </span>
         )}
       </div>
       {video && !fullscreen && (
