@@ -7,6 +7,7 @@
   "infrastructure/storage_governance.rs": "Win32 GetDiskFreeSpaceExW and Unix statvfs volume probes, plus GetFileInformationByHandle on a host-opened file handle for download publication identity. The handle stays open for the call. Unix test benchmarks read process peak RSS with getrusage and a live writable rusage struct.",
   "interface/diagnostics.rs": "WebView2 COM calls and WebView handle access used only by diagnostics",
   "ios_playback.rs": "C ABI bridge called by the Swift iOS player",
+  "linux_memory.rs": "Resolve the optional GIO g_memory_monitor_dup_default symbol by its fixed name. Skip a null lookup, call the no-argument C function while GIO is loaded and transfer its full reference once to the GTK thread's GObject wrapper.",
   "plugin_runtime/android_page.rs": "Kotlin JNI capability callback uses only the boolean argument to update an atomic flag and never dereferences JNI handles",
   "plugin_runtime/page.rs": "Main-thread AppKit clipping of retained NSViews and Win32 WebView clipping with region ownership transferred only after SetWindowRgn succeeds",
   "plugin_runtime/process_limits.rs": "Worker-only libc and Win32 calls tighten resource limits before reading plugin code and stop initialization if the limits cannot be applied",
@@ -15,6 +16,7 @@
   "testbed/process.rs": "Debug-only plugin-testbed process containment: Win32 Job Object with kill-on-close assigned to the current host process; the job handle stays open until the OS closes it at host exit. OpenProcess obtains a non-inheritable SYNCHRONIZE-only parent handle for zero-timeout WaitForSingleObject checks, owned and closed by OwnedHandle",
   "testbed/profile.rs": "Debug-only plugin-testbed profile isolation: Win32 LockFileEx/UnlockFileEx, handle file identity, process liveness, token SID and file DACL/ACL FFI, plus source-only Unix euid ownership checks and kill(pid, 0) liveness probes; compiled only with the debug-only plugin-testbed feature on Windows",
   "window_lifecycle.rs": "macOS NSWindow corner-radius call through objc2",
+  "windows_memory.rs": "WebView2 visibility and memory hints run inside Tauri's with_webview callback on the controller's UI thread. COM interfaces stay in the callback and memory hints require a successful ICoreWebView2_19 query.",
   "windows_taskbar.rs": "Win32 taskbar toolbar and main window subclass FFI",
   "windows_taskbar/graphics.rs": "Win32 GDI bitmaps and playback button icons",
   "windows_taskbar/proxy.rs": "Win32 taskbar-only proxy window, thumbnail and subclass FFI"

@@ -21,11 +21,15 @@ pub fn install(app: &tauri::AppHandle) {
     }
     // GLib < 2.64 may not export this symbol. Keep the old runtime loadable.
     type Dup = unsafe extern "C" fn() -> *mut gtk::glib::gobject_ffi::GObject;
+    // SAFETY: RTLD_DEFAULT searches the process scope for a fixed, NUL-terminated name.
     let ptr = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"g_memory_monitor_dup_default".as_ptr()) };
     if ptr.is_null() {
         return;
     }
-    // SAFETY: the named GIO function takes no arguments and returns one owned GObject.
+    // SAFETY: GIO stays loaded through GTK. The non-null symbol is called immediately
+    // with its no-argument C ABI. GMemoryMonitor is a GObject interface, so its
+    // instance pointer can be read as a GObject pointer. The function returns a
+    // full reference that from_glib_full takes over exactly once.
     let monitor: Option<Object> =
         unsafe { from_glib_full(std::mem::transmute::<*mut libc::c_void, Dup>(ptr)()) };
     if let Some(monitor) = monitor {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
-import {capabilityIssues, cspIssues, publicIpv4Issues, sourceIssues, unsafeIssues, workflowIssues} from '../scripts/security-audit.mjs'
+import {fileURLToPath} from 'node:url'
+import {capabilityIssues, cspIssues, publicIpv4Issues, sourceIssues, unsafeFiles, unsafeIssues, workflowIssues} from '../scripts/security-audit.mjs'
 
 const CSP = "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
 
@@ -57,6 +59,14 @@ test('unsafe files must stay allowlisted and the allowlist must stay current', (
   assert.deepEqual(unsafeIssues(['ffi.rs'], allowlist), [])
   assert.match(unsafeIssues(['ffi.rs', 'new.rs'], allowlist).join('\n'), /new\.rs: uses unsafe/)
   assert.match(unsafeIssues([], allowlist).join('\n'), /stale/)
+})
+
+test('every shipped Rust unsafe file has a current review rationale, including platform-specific modules', () => {
+  const root = new URL('../src-tauri/', import.meta.url)
+  const allowlist = JSON.parse(readFileSync(new URL('unsafe-allowlist.json', root), 'utf8'))
+  const files = unsafeFiles(fileURLToPath(new URL('src/', root)))
+  assert.deepEqual(unsafeIssues(files, allowlist), [])
+  for (const file of files) assert.match(allowlist[file], /\S/, `missing unsafe review rationale for ${file}`)
 })
 
 test('public IPv4 audit rejects bare addresses and SSH hosts without echoing the address', () => {

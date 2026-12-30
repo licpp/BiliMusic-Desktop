@@ -1,0 +1,5 @@
+{
+  "kind": "internal",
+  "platforms": ["windows", "windows-arm64", "linux-x64-deb", "linux-x64-appimage", "linux-arm64-deb", "linux-arm64-appimage"],
+  "summary": "补充 Linux 内存监控和 Windows WebView2 内存管理的 Rust unsafe 审查依据，并检查白名单与源码是否一致。"
+}

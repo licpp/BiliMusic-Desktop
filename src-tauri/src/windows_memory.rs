@@ -21,7 +21,10 @@ fn apply(
 ) {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use windows::core::Interface;
-    // Tauri dispatches this closure on the controller's owning thread.
+    // SAFETY: transition calls apply only inside Tauri's with_webview callback on
+    // the controller's UI thread. The controller is borrowed for this call and
+    // the queried COM interfaces are used and dropped here on the same thread.
+    // Memory targeting requires a successful query for ICoreWebView2_19.
     unsafe {
         if !visible && controller.SetIsVisible(false).is_err() {
             return;
