@@ -1,0 +1,6 @@
+{
+  "kind": "fixed",
+  "platforms": ["linux-x64-appimage", "linux-x64-deb", "linux-arm64-appimage", "linux-arm64-deb"],
+  "summary": "修复 Linux 桌面通知、文件定位和单实例通信在处理异常 D-Bus 消息时可能断开连接、占用过多内存或崩溃的问题。",
+  "detail": "升级 zbus 至 5.19.2 和 6.11.0、zvariant 至 5.15.2，修复 RUSTSEC-2026-0740 和 RUSTSEC-2026-0741。官方 5.x 已包含此前回移的修复，移除本地补丁。"
+}
