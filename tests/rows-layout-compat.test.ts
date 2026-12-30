@@ -86,3 +86,20 @@ test('grid tracks and dividers keep old-WebView fallbacks without losing row ali
   expect(declarations(rule(rows, ".ui-row-group[data-divided='false'] > * + *"))['border-top']).toBe('0')
   rows.walkRules(node => expect(node.selector).not.toMatch(/:not\(\[/))
 })
+
+const settings = postcss.parse(await readFile('src/styles/components/settings.css', 'utf8'))
+const outputRow = '.settings-group-body .settings-card.output-setting'
+const outputSelect = '.settings-card.output-setting > .ui-select'
+
+test('音频输出选择框在宽屏按内容收缩，同时受视口宽度和字号上限约束', () => {
+  expect(declarations(rule(settings, outputSelect))).toMatchObject({'justify-self': 'stretch', width: 'auto', 'min-width': '0', 'max-width': '38vw'})
+  expect(declarations(rule(settings, outputRow))['grid-template-columns']).toBe('var(--settings-row-leading) 1fr fit-content(22rem)')
+})
+
+test('窄屏音频输出选择框在说明下方占满第二列，长设备名不会撑宽网格', () => {
+  const narrow = settings.nodes.find((node): node is AtRule => node.type === 'atrule' && node.name === 'media' && node.params === '(max-width: 560px)')
+  if (!narrow) throw new Error('missing narrow output layout')
+  expect(declarations(rule(narrow, outputRow))['grid-template-columns']).toBe('auto 1fr')
+  const select = {...declarations(rule(settings, outputSelect)), ...declarations(rule(narrow, outputSelect))}
+  expect(select).toMatchObject({'grid-column': '2', 'justify-self': 'stretch', width: 'auto', 'max-width': 'none'})
+})

@@ -1,0 +1,5 @@
+{
+  "kind": "fixed",
+  "platforms": ["windows", "windows-arm64", "linux-x64-deb", "linux-x64-appimage", "linux-arm64-deb", "linux-arm64-appimage"],
+  "summary": "修复旧版浏览器内核下长音频设备名可能挤压设置说明、导致输出选择框超出卡片的问题。"
+}
