@@ -1143,15 +1143,21 @@
       "application"
     ],
     "files": {
+      "src/features/sync/SyncConfigTransfer.tsx": "overlay",
       "src/features/sync/SyncConflicts.tsx": "component",
       "src/features/sync/SyncDevices.tsx": "component",
+      "src/features/sync/SyncQrScanner.tsx": "overlay",
       "src/features/sync/SyncRecovery.tsx": "overlay",
+      "src/features/sync/SyncScanAction.tsx": "component",
       "src/features/sync/SyncSettings.tsx": "component",
       "src/features/sync/SyncTrackRepair.tsx": "overlay"
     },
     "behavior": "同步冲突与恢复确认",
     "regression": [
+      "tests/sync-config-transfer.test.tsx",
       "tests/sync-conflicts.test.mjs",
+      "tests/sync-qr-scanner.test.tsx",
+      "tests/sync-scan-action.test.tsx",
       "tests/sync-settings.test.mjs"
     ]
   },
