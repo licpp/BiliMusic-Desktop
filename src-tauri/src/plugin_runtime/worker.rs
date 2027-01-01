@@ -9,7 +9,7 @@ use super::{
 };
 use rquickjs::context::MultiWith;
 use rquickjs::{
-    Context, Ctx, Error, Function, Module, Promise, Runtime, Value as JsValue,
+    Context, Ctx, Error, Function, Module, Object, Promise, Runtime, Value as JsValue,
     function::Func,
     loader::{ImportAttributes, Loader, Resolver},
     module::Declared,
@@ -22,7 +22,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     thread,
@@ -60,6 +60,8 @@ const WEBVIEW_SOURCE: &str = include_str!("../../../packages/plugin-sdk/webview.
 const HEAP_LIMIT: usize = 48 * 1024 * 1024;
 const STACK_LIMIT: usize = 512 * 1024;
 const INTERPRETER_BUDGET: Duration = Duration::from_millis(1500);
+const DEFAULT_EVAL_TIMEOUT_MS: u64 = 2000;
+const DEFAULT_EVAL_MAX_DEPTH: u64 = 5;
 
 struct BuiltinModules;
 
@@ -164,6 +166,7 @@ impl Outbox {
 struct InvocationState {
     cancelled: AtomicBool,
     reason: Mutex<Option<CancelReason>>,
+    eval_timeout_ms: AtomicU64,
 }
 
 impl InvocationState {
@@ -171,7 +174,21 @@ impl InvocationState {
         Self {
             cancelled: AtomicBool::new(false),
             reason: Mutex::new(None),
+            eval_timeout_ms: AtomicU64::new(0),
         }
+    }
+
+    fn set_eval_timeout(&self, timeout_ms: u64) {
+        self.eval_timeout_ms.store(timeout_ms, Ordering::Release);
+    }
+
+    fn is_eval(&self) -> bool {
+        self.eval_timeout_ms.load(Ordering::Acquire) > 0
+    }
+
+    fn eval_timeout(&self) -> Option<Duration> {
+        let timeout_ms = self.eval_timeout_ms.load(Ordering::Acquire);
+        (timeout_ms > 0).then(|| Duration::from_millis(timeout_ms))
     }
 
     fn cancel(&self, reason: CancelReason) {
@@ -380,10 +397,24 @@ impl Budget {
     fn set(&self) {
         self.expired.store(false, Ordering::Relaxed);
         self.inspect.reset();
-        #[cfg(test)]
-        let budget = self.interpreter_budget;
-        #[cfg(not(test))]
-        let budget = INTERPRETER_BUDGET;
+        let active_budget = self
+            .current
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().and_then(|state| state.eval_timeout()));
+        let budget = match active_budget {
+            Some(budget) => budget,
+            None => {
+                #[cfg(test)]
+                {
+                    self.interpreter_budget
+                }
+                #[cfg(not(test))]
+                {
+                    INTERPRETER_BUDGET
+                }
+            }
+        };
         *self.deadline.lock().expect("worker clock") = Some(Instant::now() + budget);
     }
 
@@ -434,7 +465,17 @@ impl Budget {
             return failure;
         }
         if self.interrupted() {
-            return PluginFailure::new("timeout", "插件 JavaScript 执行超时");
+            let eval = self
+                .current
+                .lock()
+                .ok()
+                .and_then(|slot| slot.clone())
+                .is_some_and(|state| state.is_eval());
+            return if eval {
+                PluginFailure::new("eval_timeout", "插件求值执行超时")
+            } else {
+                PluginFailure::new("timeout", "插件 JavaScript 执行超时")
+            };
         }
         failure_from_exception(ctx.catch())
     }
@@ -458,6 +499,8 @@ struct Bridge<'js> {
     cancel_pending: Function<'js>,
     count: Function<'js>,
     invoke: Function<'js>,
+    evaluate: Function<'js>,
+    plugin: Object<'js>,
     serialize: Function<'js>,
     shutdown: Function<'js>,
     deactivate: Option<Function<'js>>,
@@ -578,6 +621,7 @@ struct ActiveInvocation<'js> {
     method: String,
     mode: u8,
     state: Arc<InvocationState>,
+    eval_max_length: Option<usize>,
     kind: ActiveInvocationKind<'js>,
     job_failure: Option<PluginFailure>,
     pending_failure: Option<PluginFailure>,
@@ -722,7 +766,9 @@ fn poll_active<'js>(
                             .serialize
                             .call::<_, String>((value,))
                             .map_err(|_| budget.failure(logic_ctx))?;
-                        if data.len() > FRAME_LIMIT / 2 {
+                        if let Some(max_length) = active.eval_max_length {
+                            eval_outcome(active.id, &data, max_length)
+                        } else if data.len() > FRAME_LIMIT / 2 {
                             Err(PluginFailure::new("limit_exceeded", "插件返回的数据过大"))
                         } else {
                             serde_json::from_str(&data).map_err(|_| {
@@ -920,6 +966,25 @@ fn poll_active<'js>(
     }
 }
 
+fn eval_outcome(id: u64, data: &str, max_length: usize) -> Result<Value, PluginFailure> {
+    let too_large = || PluginFailure::new("eval_result_too_large", "插件求值结果超过长度上限");
+    if data.len() > max_length {
+        return Err(too_large());
+    }
+    let value: Value = serde_json::from_str(data)
+        .map_err(|_| PluginFailure::new("invalid_argument", "插件返回的数据无法传输"))?;
+    let template = serde_json::to_string(&WorkerFrame::Return {
+        id,
+        outcome: Ok(Value::Null),
+    })
+    .map_err(|_| PluginFailure::protocol())?;
+    let body = serde_json::to_string(&value).map_err(|_| PluginFailure::protocol())?;
+    if template.len() - 4 + body.len() > FRAME_LIMIT {
+        return Err(too_large());
+    }
+    Ok(value)
+}
+
 fn complete_payload(outcome: &Result<Value, PluginFailure>) -> Result<String, PluginFailure> {
     match outcome {
         Ok(value) => serde_json::to_string(value).map_err(|_| PluginFailure::protocol()),
@@ -1067,6 +1132,7 @@ fn session<'js>(
         preparing,
         logging,
         inspect_hooks,
+        eval,
     } = startup;
     let (ctx, ui) = contexts;
     let codec_mode = Rc::new(Cell::new(startup_mode));
@@ -1129,6 +1195,8 @@ fn session<'js>(
             cancel_pending: boot.get("cancelPending")?,
             count: boot.get("count")?,
             invoke: boot.get("invoke")?,
+            evaluate: boot.get("evaluate")?,
+            plugin: entry.namespace()?,
             serialize: boot.get("serialize")?,
             shutdown: boot.get("shutdown")?,
             deactivate: entry.get("deactivate").ok(),
@@ -1213,6 +1281,43 @@ fn session<'js>(
                     .map(|_| budget.failure(&ctx));
                 let started = if let Some(failure) = mode_failure {
                     Err(failure)
+                } else if method == "$eval" {
+                    if !eval {
+                        Err(PluginFailure::new(
+                            "unsupported_capability",
+                            "插件运行时未开启求值",
+                        ))
+                    } else {
+                        parse_eval_request(&args).and_then(|params| {
+                            state.set_eval_timeout(params.timeout_ms);
+                            budget.set();
+                            bridge
+                                .set_invocation
+                                .call::<_, ()>((id,))
+                                .map_err(|_| budget.failure(&ctx))?;
+                            let plugin = bridge.plugin.clone();
+                            let promise = bridge
+                                .evaluate
+                                .call::<_, Promise>((
+                                    params.expression,
+                                    plugin,
+                                    params.max_depth as f64,
+                                    params.max_length as f64,
+                                ))
+                                .map_err(|_| budget.failure(&ctx))?;
+                            Ok(ActiveInvocation {
+                                id,
+                                method: method.clone(),
+                                mode,
+                                state: Arc::clone(&state),
+                                eval_max_length: Some(params.max_length),
+                                kind: ActiveInvocationKind::Logic { promise },
+                                job_failure: None,
+                                pending_failure: None,
+                                cancel_processed: None,
+                            })
+                        })
+                    }
                 } else if method == "$standard" || method == "$standardFrame" {
                     let frame = method == "$standardFrame";
                     let timer = !frame && args["message"]["kind"] == "timer";
@@ -1240,6 +1345,7 @@ fn session<'js>(
                         method: method.clone(),
                         mode,
                         state: Arc::clone(&state),
+                        eval_max_length: None,
                         kind: ActiveInvocationKind::Standard {
                             promise: job.promise,
                             opening: job.opening,
@@ -1275,6 +1381,7 @@ fn session<'js>(
                                     method: method.clone(),
                                     mode,
                                     state: Arc::clone(&state),
+                                    eval_max_length: None,
                                     kind: ActiveInvocationKind::Logic { promise },
                                     job_failure: None,
                                     pending_failure: None,
@@ -1402,6 +1509,9 @@ fn session<'js>(
                                     }
                                 }
                                 Err(failure) => {
+                                    if budget.forced() {
+                                        forced = true;
+                                    }
                                     active[index].pending_failure = Some(failure);
                                     budget.end();
                                 }
@@ -1545,6 +1655,7 @@ struct Startup {
     preparing: bool,
     logging: bool,
     inspect_hooks: bool,
+    eval: bool,
 }
 
 fn read_startup(input: &mut impl Read) -> io::Result<Startup> {
@@ -1555,6 +1666,7 @@ fn read_startup(input: &mut impl Read) -> io::Result<Startup> {
         preparing,
         logging,
         inspect_hooks,
+        eval,
     }) = protocol::read(input)?
     else {
         return Err(io::Error::new(
@@ -1583,6 +1695,50 @@ fn read_startup(input: &mut impl Read) -> io::Result<Startup> {
         preparing,
         logging,
         inspect_hooks,
+        eval,
+    })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct EvalRequest {
+    op: String,
+    expression: String,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
+    #[serde(default)]
+    max_depth: Option<u64>,
+    #[serde(default)]
+    max_length: Option<u64>,
+}
+
+struct EvalParams {
+    expression: String,
+    timeout_ms: u64,
+    max_depth: u64,
+    max_length: usize,
+}
+
+fn parse_eval_request(args: &Value) -> Result<EvalParams, PluginFailure> {
+    let invalid = || PluginFailure::new("invalid_request", "求值参数无效");
+    let request: EvalRequest = serde_json::from_value(args.clone()).map_err(|_| invalid())?;
+    if request.op != "eval" {
+        return Err(invalid());
+    }
+    let timeout_ms = request.timeout_ms.unwrap_or(DEFAULT_EVAL_TIMEOUT_MS);
+    let max_depth = request.max_depth.unwrap_or(DEFAULT_EVAL_MAX_DEPTH);
+    let max_length = request.max_length.unwrap_or(FRAME_LIMIT as u64);
+    if !(1..=10_000).contains(&timeout_ms)
+        || max_depth < 2
+        || !(1..=FRAME_LIMIT as u64).contains(&max_length)
+    {
+        return Err(invalid());
+    }
+    Ok(EvalParams {
+        expression: request.expression,
+        timeout_ms,
+        max_depth,
+        max_length: max_length as usize,
     })
 }
 
@@ -1754,6 +1910,7 @@ mod tests {
             extras,
             true,
             false,
+            false,
         )
     }
 
@@ -1768,6 +1925,7 @@ mod tests {
             extras,
             true,
             true,
+            false,
         )
     }
 
@@ -1778,7 +1936,7 @@ mod tests {
         extras: &[HostFrame],
         logging: bool,
     ) -> (Vec<WorkerFrame>, Vec<WorkerFrame>) {
-        execute_with_flags(source, preparing, activation, extras, logging, false)
+        execute_with_flags(source, preparing, activation, extras, logging, false, false)
     }
 
     fn execute_with_flags(
@@ -1788,6 +1946,7 @@ mod tests {
         extras: &[HostFrame],
         logging: bool,
         inspect_hooks: bool,
+        eval: bool,
     ) -> (Vec<WorkerFrame>, Vec<WorkerFrame>) {
         let mut requests = Vec::new();
         protocol::write(
@@ -1799,6 +1958,7 @@ mod tests {
                 preparing,
                 logging,
                 inspect_hooks,
+                eval,
             },
         )
         .unwrap();
@@ -1815,6 +1975,19 @@ mod tests {
         .unwrap();
         let logs = log_output.take();
         (parse_frames(&responses), parse_frames(&logs))
+    }
+
+    fn execute_eval(source: &str, activation: Value, extras: &[HostFrame]) -> Vec<WorkerFrame> {
+        execute_with_flags(source, false, activation, extras, false, false, true).0
+    }
+
+    fn eval_frame(id: u64, args: Value) -> HostFrame {
+        HostFrame::Invoke {
+            id,
+            method: "$eval".into(),
+            args,
+            native_codec: 0,
+        }
     }
 
     fn log_batches(frames: &[WorkerFrame]) -> Vec<(&[protocol::LogEntry], u64)> {
@@ -3263,6 +3436,7 @@ mod tests {
                 preparing: false,
                 logging: false,
                 inspect_hooks: false,
+                eval: false,
             },
         )
         .unwrap();
@@ -3392,6 +3566,7 @@ mod tests {
                 preparing: false,
                 logging: false,
                 inspect_hooks: false,
+                eval: false,
             },
         );
         assert!(matches!(
@@ -3562,6 +3737,7 @@ mod tests {
                 preparing: false,
                 logging: false,
                 inspect_hooks: false,
+                eval: false,
             },
         )
         .unwrap();
@@ -3748,7 +3924,20 @@ mod tests {
             Self::start_with_budget(source, initial_mode, INTERPRETER_BUDGET)
         }
 
+        fn start_eval(source: &str) -> Self {
+            Self::start_inner(source, 0, INTERPRETER_BUDGET, true)
+        }
+
         fn start_with_budget(source: &str, initial_mode: u8, interpreter_budget: Duration) -> Self {
+            Self::start_inner(source, initial_mode, interpreter_budget, false)
+        }
+
+        fn start_inner(
+            source: &str,
+            initial_mode: u8,
+            interpreter_budget: Duration,
+            eval: bool,
+        ) -> Self {
             let stats = Arc::new(codec::NativeCodecStats::default());
             let (input_tx, input_rx) = mpsc::channel();
             let (output_tx, output_rx) = mpsc::channel();
@@ -3784,6 +3973,7 @@ mod tests {
                     preparing: false,
                     logging: false,
                     inspect_hooks: false,
+                    eval,
                 },
             );
             let ready = next_worker_frame(&output_rx);
@@ -4040,6 +4230,7 @@ mod tests {
                     preparing: false,
                     logging: false,
                     inspect_hooks: false,
+                    eval: false,
                 },
             ) {
                 Err(error) => Some(error),
@@ -4566,6 +4757,7 @@ mod tests {
                 preparing: false,
                 logging: false,
                 inspect_hooks: false,
+                eval: false,
             },
         )
         .unwrap();
@@ -4998,6 +5190,7 @@ mod tests {
             &[],
             false,
             true,
+            false,
         );
         assert!(log_batches(&disabled_logging.1).is_empty());
         assert_eq!(
@@ -5297,6 +5490,7 @@ mod tests {
                 preparing: false,
                 logging: true,
                 inspect_hooks: false,
+                eval: false,
             },
         );
         started_rx
@@ -5381,5 +5575,503 @@ mod tests {
             batches.iter().any(|(_, dropped)| *dropped > 0),
             "slow consumer should drop log batches instead of blocking"
         );
+    }
+
+    #[test]
+    fn eval_requires_start_opt_in_and_plugin_commands_cannot_reach_it() {
+        let source =
+            r#"export function activate(sdk) { sdk.commands.bind('probe', () => 'plugin') }"#;
+        let disabled = execute(
+            source,
+            &[eval_frame(1, json!({"op": "eval", "expression": "1 + 1"}))],
+        );
+        assert!(
+            matches!(&disabled[..], [
+                WorkerFrame::Ready { outcome: Ok(_), .. },
+                WorkerFrame::Return { id: 1, outcome: Err(failure) },
+            ] if failure.code == "unsupported_capability"),
+            "{disabled:?}"
+        );
+        let frames = execute(
+            source,
+            &[
+                HostFrame::Invoke {
+                    id: 2,
+                    method: "command".into(),
+                    args: json!({"id": "probe", "args": null, "context": {}}),
+                    native_codec: 0,
+                },
+                eval_frame(3, json!({"op": "eval", "expression": "'from-eval'"})),
+            ],
+        );
+        assert!(
+            matches!(&frames[..], [
+                WorkerFrame::Ready { outcome: Ok(_), .. },
+                WorkerFrame::Return { id: 2, outcome: Ok(command) },
+                WorkerFrame::Return { id: 3, outcome: Err(failure) },
+            ] if command == "plugin" && failure.code == "unsupported_capability"),
+            "{frames:?}"
+        );
+    }
+
+    #[test]
+    fn eval_runs_expression_with_sdk_plugin_and_activation_context() {
+        let frames = execute_eval(
+            "export const marker = 41; export function activate() {}",
+            json!({"reason": "command"}),
+            &[eval_frame(
+                1,
+                json!({
+                    "op": "eval",
+                    "expression": "({marker: plugin.marker, reason: activation.reason, sdk: typeof sdk.host.getInfo, awaited: await Promise.resolve(1) + 1, leaked: [typeof globalThis.sdk, typeof globalThis.plugin, typeof globalThis.activation]})"
+                }),
+            )],
+        );
+        assert!(
+            matches!(&frames[..], [
+                WorkerFrame::Ready { outcome: Ok(_), .. },
+                WorkerFrame::Return { id: 1, outcome: Ok(value) },
+            ] if value == &json!({
+                "value": {
+                    "marker": 41,
+                    "reason": "command",
+                    "sdk": "function",
+                    "awaited": 2,
+                    "leaked": ["undefined", "undefined", "undefined"]
+                },
+                "hideDeep": []
+            })),
+            "{frames:?}"
+        );
+    }
+
+    #[test]
+    fn eval_normalizes_raw_values() {
+        let expressions = [
+            ("'text'", json!("text")),
+            ("1.5", json!(1.5)),
+            ("Number.NaN", json!("NaN")),
+            ("Number.POSITIVE_INFINITY", json!("Infinity")),
+            ("true", json!(true)),
+            ("null", json!(null)),
+            ("undefined", json!("undefined")),
+            (
+                "[1, 'two', Number.NaN, undefined]",
+                json!([1, "two", "NaN", "undefined"]),
+            ),
+            (
+                "({plain: {a: 1, b: false}, nested: [{x: 2}], big: 3n, sym: Symbol('s'), map: new Map()})",
+                json!({"plain": {"a": 1, "b": false}, "nested": [{"x": 2}], "big": "3", "sym": "Symbol(s)", "map": "[object Map]"}),
+            ),
+            (
+                "(() => { const loop = {}; loop.self = loop; return {loop} })()",
+                json!({"loop": {"self": "[object Object]"}}),
+            ),
+        ];
+        let extras = expressions
+            .iter()
+            .enumerate()
+            .map(|(index, (expression, _))| {
+                eval_frame(
+                    index as u64 + 1,
+                    json!({"op": "eval", "expression": expression}),
+                )
+            })
+            .collect::<Vec<_>>();
+        let frames = execute_eval(
+            "export function activate() {}",
+            json!({"reason": "command"}),
+            &extras,
+        );
+        for (index, (_, expected)) in expressions.iter().enumerate() {
+            let id = index as u64 + 1;
+            assert!(
+                frames.iter().any(|frame| matches!(
+                    frame,
+                    WorkerFrame::Return { id: returned, outcome: Ok(value) }
+                        if *returned == id && value == &json!({"value": expected, "hideDeep": []})
+                )),
+                "expression {index}: {frames:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn eval_maps_compile_runtime_and_request_failures() {
+        let requests = [
+            (
+                json!({"op": "eval", "expression": "1 +"}),
+                "invalid_expression",
+            ),
+            (
+                json!({"op": "eval", "expression": "missing.value"}),
+                "eval_error",
+            ),
+            (
+                json!({"op": "eval", "expression": "(() => { throw new Error('boom') })()"}),
+                "eval_error",
+            ),
+            (
+                json!({"op": "eval", "expression": "await Promise.reject(new Error('late'))"}),
+                "eval_error",
+            ),
+            (json!("not-an-object"), "invalid_request"),
+            (json!({"op": "other", "expression": "1"}), "invalid_request"),
+            (json!({"op": "eval"}), "invalid_request"),
+            (json!({"op": "eval", "expression": 1}), "invalid_request"),
+            (
+                json!({"op": "eval", "expression": "1", "extra": true}),
+                "invalid_request",
+            ),
+            (
+                json!({"op": "eval", "expression": "1", "timeoutMs": 0}),
+                "invalid_request",
+            ),
+            (
+                json!({"op": "eval", "expression": "1", "maxDepth": 1}),
+                "invalid_request",
+            ),
+            (
+                json!({"op": "eval", "expression": "1", "maxLength": FRAME_LIMIT + 1}),
+                "invalid_request",
+            ),
+        ];
+        let extras = requests
+            .iter()
+            .enumerate()
+            .map(|(index, (args, _))| eval_frame(index as u64 + 1, args.clone()))
+            .collect::<Vec<_>>();
+        let frames = execute_eval(
+            "export function activate() {}",
+            json!({"reason": "command"}),
+            &extras,
+        );
+        for (index, (_, code)) in requests.iter().enumerate() {
+            let id = index as u64 + 1;
+            assert!(
+                frames.iter().any(|frame| matches!(
+                    frame,
+                    WorkerFrame::Return { id: returned, outcome: Err(failure) }
+                        if *returned == id && failure.code == *code
+                )),
+                "request {index} expected {code}: {frames:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn eval_host_calls_are_programmatic() {
+        let worker = ObservedWorker::start_eval("export function activate() {}");
+        worker.invoke_raw(
+            1,
+            "$eval",
+            json!({"op": "eval", "expression": "await sdk.host.getInfo()"}),
+            0,
+        );
+        let call = next_worker_frame(&worker.output);
+        let call_id = match &call {
+            WorkerFrame::Call {
+                id,
+                method,
+                programmatic,
+                ..
+            } if method == "host.getInfo" => {
+                assert!(*programmatic, "{call:?}");
+                *id
+            }
+            other => panic!("unexpected frame: {other:?}"),
+        };
+        send_host_frame(
+            &worker.input,
+            &HostFrame::Complete {
+                id: call_id,
+                outcome: Ok(json!({"hostApiVersion": 2})),
+                invocation: None,
+            },
+        );
+        let returned = next_worker_frame(&worker.output);
+        assert!(
+            matches!(&returned, WorkerFrame::Return { id: 1, outcome: Ok(value) }
+                if value == &json!({"value": {"hostApiVersion": 2}, "hideDeep": []})),
+            "{returned:?}"
+        );
+        worker.finish();
+    }
+
+    #[test]
+    fn eval_truncates_depth_with_json_pointer_escaping() {
+        let frames = execute_eval(
+            "export function activate() {}",
+            json!({"reason": "command"}),
+            &[
+                eval_frame(
+                    1,
+                    json!({"op": "eval", "expression": "({a:{b:1}})", "maxDepth": 2}),
+                ),
+                eval_frame(
+                    2,
+                    json!({
+                        "op": "eval",
+                        "expression": "({a:{b:{c:1}}, 'x/y~z':{inner:{d:2}}, arr:[[1],2], keep:{k:1}})",
+                        "maxDepth": 2
+                    }),
+                ),
+                eval_frame(
+                    3,
+                    json!({
+                        "op": "eval",
+                        "expression": "({a:{b:{c:{d:{e:{f:1}}}}}})"
+                    }),
+                ),
+            ],
+        );
+        assert!(
+            matches!(&frames[0], WorkerFrame::Ready { outcome: Ok(_), .. }),
+            "{frames:?}"
+        );
+        let expected = [
+            (1, json!({"value": {"a": {"b": 1}}, "hideDeep": []})),
+            (
+                2,
+                json!({
+                    "value": {
+                        "a": {"b": null},
+                        "x/y~z": {"inner": null},
+                        "arr": [null, 2],
+                        "keep": {"k": 1}
+                    },
+                    "hideDeep": ["/a/b", "/x~1y~0z/inner", "/arr/0"]
+                }),
+            ),
+            (
+                3,
+                json!({
+                    "value": {"a": {"b": {"c": {"d": {"e": null}}}}},
+                    "hideDeep": ["/a/b/c/d/e"]
+                }),
+            ),
+        ];
+        for (id, value) in expected {
+            assert!(
+                frames.iter().any(|frame| matches!(
+                    frame,
+                    WorkerFrame::Return { id: returned, outcome: Ok(result) }
+                        if *returned == id && result == &value
+                )),
+                "id {id}: {frames:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn eval_raw_rules_skip_holes_and_unserializable_strings() {
+        let expressions = [
+            (
+                "(() => { const a = []; a.length = 3; a[1] = 'x'; return a })()",
+                json!([null, "x", null]),
+            ),
+            (
+                "(() => { const o = Object.create(null); o.own = 2; Object.defineProperty(o, 'hidden', {value: 3, enumerable: false}); o[Symbol('s')] = 4; return o })()",
+                json!({"own": 2}),
+            ),
+            ("({get x() { return 7 }})", json!({"x": 7})),
+            (
+                "(() => { const o = Object.create(Object.create(null)); return o })()",
+                json!("[unserializable]"),
+            ),
+            (
+                "(() => { class Thing { toString() { return 'Thing!' } } return new Thing() })()",
+                json!("Thing!"),
+            ),
+            ("undefined", json!("undefined")),
+        ];
+        let extras = expressions
+            .iter()
+            .enumerate()
+            .map(|(index, (expression, _))| {
+                eval_frame(
+                    index as u64 + 1,
+                    json!({"op": "eval", "expression": expression}),
+                )
+            })
+            .collect::<Vec<_>>();
+        let frames = execute_eval(
+            "export function activate() {}",
+            json!({"reason": "command"}),
+            &extras,
+        );
+        for (index, (_, expected)) in expressions.iter().enumerate() {
+            let id = index as u64 + 1;
+            assert!(
+                frames.iter().any(|frame| matches!(
+                    frame,
+                    WorkerFrame::Return { id: returned, outcome: Ok(value) }
+                        if *returned == id
+                            && value == &json!({"value": expected, "hideDeep": []})
+                )),
+                "expression {index}: {frames:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn eval_enforces_max_length_and_counts_hide_deep_pointers() {
+        let exact = serde_json::to_string(&json!({
+            "value": "0123456789",
+            "hideDeep": []
+        }))
+        .unwrap()
+        .len();
+        assert_eq!(exact, 36);
+        let truncated = json!({
+            "value": {"a": {"b": null}},
+            "hideDeep": ["/a/b"]
+        });
+        let truncated_exact = serde_json::to_string(&truncated).unwrap().len();
+        assert_eq!(truncated_exact, 46);
+        let frames = execute_eval(
+            "export function activate() {}",
+            json!({"reason": "command"}),
+            &[
+                eval_frame(
+                    1,
+                    json!({"op": "eval", "expression": "'0123456789'", "maxLength": exact}),
+                ),
+                eval_frame(
+                    2,
+                    json!({"op": "eval", "expression": "'0123456789'", "maxLength": exact - 1}),
+                ),
+                eval_frame(
+                    3,
+                    json!({
+                        "op": "eval",
+                        "expression": "({a:{b:{c:1}}})",
+                        "maxDepth": 2,
+                        "maxLength": truncated_exact
+                    }),
+                ),
+                eval_frame(
+                    4,
+                    json!({
+                        "op": "eval",
+                        "expression": "({a:{b:{c:1}}})",
+                        "maxDepth": 2,
+                        "maxLength": truncated_exact - 1
+                    }),
+                ),
+            ],
+        );
+        assert!(
+            frames.iter().any(|frame| matches!(
+                frame,
+                WorkerFrame::Return { id: 1, outcome: Ok(value) }
+                    if value == &json!({"value": "0123456789", "hideDeep": []})
+            )),
+            "{frames:?}"
+        );
+        for id in [2, 4] {
+            assert!(
+                frames.iter().any(|frame| matches!(
+                    frame,
+                    WorkerFrame::Return { id: returned, outcome: Err(failure) }
+                        if *returned == id && failure.code == "eval_result_too_large"
+                )),
+                "id {id}: {frames:?}"
+            );
+        }
+        assert!(
+            frames.iter().any(|frame| matches!(
+                frame,
+                WorkerFrame::Return { id: 3, outcome: Ok(value) } if value == &truncated
+            )),
+            "{frames:?}"
+        );
+        let text = "多端 🐈\n\"\\";
+        let escaped = json!({"value": text, "hideDeep": []});
+        let escaped_exact = serde_json::to_string(&escaped).unwrap().len();
+        let frames = execute_eval(
+            "export function activate() {}",
+            json!({"reason": "command"}),
+            &[
+                eval_frame(
+                    1,
+                    json!({
+                        "op": "eval",
+                        "expression": "'多端 🐈\\n\\\"\\\\'",
+                        "maxLength": escaped_exact
+                    }),
+                ),
+                eval_frame(
+                    2,
+                    json!({
+                        "op": "eval",
+                        "expression": "'多端 🐈\\n\\\"\\\\'",
+                        "maxLength": escaped_exact - 1
+                    }),
+                ),
+            ],
+        );
+        assert!(
+            frames
+                .iter()
+                .any(|frame| matches!(frame, WorkerFrame::Return { id: 1, outcome: Ok(value) } if value == &escaped)),
+            "{frames:?}"
+        );
+        assert!(
+            frames.iter().any(|frame| matches!(
+                frame,
+                WorkerFrame::Return { id: 2, outcome: Err(failure) }
+                    if failure.code == "eval_result_too_large"
+            )),
+            "{frames:?}"
+        );
+    }
+
+    #[test]
+    fn eval_frame_size_estimate_matches_return_frame() {
+        let id = 7;
+        let value = json!({"value": {"text": "多端 🐈\n"}, "hideDeep": ["/a/b"]});
+        let template = serde_json::to_string(&WorkerFrame::Return {
+            id,
+            outcome: Ok(Value::Null),
+        })
+        .unwrap();
+        let body = serde_json::to_string(&value).unwrap();
+        let actual = serde_json::to_string(&WorkerFrame::Return {
+            id,
+            outcome: Ok(value),
+        })
+        .unwrap();
+        assert_eq!(template.len() - 4 + body.len(), actual.len());
+    }
+
+    #[test]
+    fn eval_timeout_interrupts_expression_and_ends_session() {
+        let expressions = [
+            "(() => { while (true) {} })()",
+            "(async () => { await Promise.resolve(); while (true) {} })()",
+        ];
+        for expression in expressions {
+            let started = std::time::Instant::now();
+            let frames = execute_eval(
+                "export function activate() {}",
+                json!({"reason": "command"}),
+                &[
+                    eval_frame(
+                        1,
+                        json!({"op": "eval", "expression": expression, "timeoutMs": 50}),
+                    ),
+                    eval_frame(2, json!({"op": "eval", "expression": "'after'"})),
+                ],
+            );
+            assert!(started.elapsed() < Duration::from_secs(3));
+            assert!(
+                matches!(&frames[..], [
+                    WorkerFrame::Ready { outcome: Ok(_), .. },
+                    WorkerFrame::Return { id: 1, outcome: Err(failure) },
+                ] if failure.code == "eval_timeout"),
+                "{expression}: {frames:?}"
+            );
+        }
     }
 }

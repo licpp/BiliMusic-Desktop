@@ -7,12 +7,25 @@ delete globalThis.__bilimusicNextCallId
 const parse = JSON.parse
 const stringify = JSON.stringify
 const create = Object.create
+const getPrototypeOf = Object.getPrototypeOf
+const objectKeys = Object.keys
+const arrayIsArray = Array.isArray
+const numberIsFinite = Number.isFinite
+const toStringValue = String
+const objectPrototype = Object.prototype
+const objectHasOwn = Object.prototype.hasOwnProperty
+const arrayPush = Array.prototype.push
+const arrayIncludes = Array.prototype.includes
+const stringCharCodeAt = String.prototype.charCodeAt
+const stringReplace = String.prototype.replace
 const pending = new Map()
 const buckets = new Map()
 const timers = new Map()
 const TimerAbortController = globalThis.AbortController
 let nextTimer = 0
 let currentInvocation = null
+let evaluating = 0
+let activationContext = null
 
 function bucket(invocation, create) {
   let ids = buckets.get(invocation)
@@ -61,7 +74,7 @@ function request(method, args, { signal, programmatic = false } = {}) {
     ids.add(id)
     signal?.addEventListener('abort', abort, { once: true })
     try {
-      transmit('call', id, method, args, programmatic)
+      transmit('call', id, method, args, programmatic || evaluating > 0)
     } catch (failure) {
       pending.get(id)?.cleanup()
       pending.delete(id)
@@ -116,7 +129,9 @@ const { sdk, dispatch, dispose } = createSdk({
 })
 
 export function begin(activate, context) {
-  return Promise.resolve().then(() => activate(sdk, parse(context)))
+  const activation = parse(context)
+  activationContext = activation
+  return Promise.resolve().then(() => activate(sdk, activation))
 }
 
 export function prepare(migrateStorage, context) {
@@ -177,6 +192,201 @@ export function cancelPending(code, message) {
 
 export function count() {
   return bucket(currentInvocation, false)?.size ?? 0
+}
+
+const EVAL_RESULT_OVERHEAD = 24
+const EVAL_TOO_LARGE = error('eval_result_too_large', '求值结果超过长度上限')
+
+function stringJsonBytes(value, state) {
+  let bytes = 2
+  for (let index = 0; index < value.length; index++) {
+    const code = stringCharCodeAt.call(value, index)
+    if (
+      code === 34 ||
+      code === 92 ||
+      code === 8 ||
+      code === 9 ||
+      code === 10 ||
+      code === 12 ||
+      code === 13
+    ) {
+      bytes += 2
+    } else if (code < 0x20) {
+      bytes += 6
+    } else if (code < 0x80) {
+      bytes += 1
+    } else if (code < 0x800) {
+      bytes += 2
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = index + 1 < value.length ? stringCharCodeAt.call(value, index + 1) : 0
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4
+        index++
+      } else {
+        bytes += 6
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      bytes += 6
+    } else {
+      bytes += 3
+    }
+    if (state.bytes + bytes > state.maxLength) throw EVAL_TOO_LARGE
+  }
+  return bytes
+}
+
+function addBytes(state, count) {
+  state.bytes += count
+  if (state.bytes > state.maxLength) throw EVAL_TOO_LARGE
+}
+
+function addJsonString(state, value) {
+  addBytes(state, stringJsonBytes(value, state))
+}
+
+function pointerSegment(key) {
+  return stringReplace.call(stringReplace.call(key, /~/g, '~0'), /\//g, '~1')
+}
+
+function serializableString(value) {
+  try {
+    return toStringValue(value)
+  } catch {
+    return '[unserializable]'
+  }
+}
+
+function normalizeEvalValue(value, level, path, ancestors, state) {
+  if (value === null) {
+    addBytes(state, 4)
+    return null
+  }
+  const kind = typeof value
+  if (kind === 'string') {
+    addJsonString(state, value)
+    return value
+  }
+  if (kind === 'boolean') {
+    addBytes(state, value ? 4 : 5)
+    return value
+  }
+  if (kind === 'number') {
+    if (!numberIsFinite(value)) {
+      const text = toStringValue(value)
+      addJsonString(state, text)
+      return text
+    }
+    const text = toStringValue(value)
+    addBytes(state, text.length)
+    return value
+  }
+  if (kind !== 'object') {
+    const text = serializableString(value)
+    addJsonString(state, text)
+    return text
+  }
+  const isArray = arrayIsArray(value)
+  if (!isArray) {
+    const prototype = getPrototypeOf(value)
+    if (prototype !== objectPrototype && prototype !== null) {
+      const text = serializableString(value)
+      addJsonString(state, text)
+      return text
+    }
+  }
+  if (level > state.maxDepth) {
+    addBytes(state, state.hideDeep.length > 0 ? 1 : 0)
+    addJsonString(state, path)
+    arrayPush.call(state.hideDeep, path)
+    addBytes(state, 4)
+    return null
+  }
+  if (arrayIncludes.call(ancestors, value)) {
+    const text = serializableString(value)
+    addJsonString(state, text)
+    return text
+  }
+  arrayPush.call(ancestors, value)
+  try {
+    if (isArray) {
+      addBytes(state, 1)
+      const length = value.length
+      if (state.bytes + 2 * length > state.maxLength) throw EVAL_TOO_LARGE
+      const output = []
+      for (let index = 0; index < length; index++) {
+        if (index > 0) addBytes(state, 1)
+        if (!objectHasOwn.call(value, index)) {
+          addBytes(state, 4)
+          arrayPush.call(output, null)
+        } else {
+          arrayPush.call(
+            output,
+            normalizeEvalValue(value[index], level + 1, path + '/' + index, ancestors, state)
+          )
+        }
+      }
+      addBytes(state, 1)
+      return output
+    }
+    addBytes(state, 1)
+    const keys = objectKeys(value)
+    if (state.bytes + 5 * keys.length > state.maxLength) throw EVAL_TOO_LARGE
+    const output = create(null)
+    for (let index = 0; index < keys.length; index++) {
+      if (index > 0) addBytes(state, 1)
+      const key = keys[index]
+      addJsonString(state, key)
+      addBytes(state, 1)
+      output[key] = normalizeEvalValue(
+        value[key],
+        level + 1,
+        path + '/' + pointerSegment(key),
+        ancestors,
+        state
+      )
+    }
+    addBytes(state, 1)
+    return output
+  } finally {
+    ancestors.pop()
+  }
+}
+
+export async function evaluate(expression, plugin, maxDepth, maxLength) {
+  let run
+  try {
+    run = new Function(
+      'sdk',
+      'plugin',
+      'activation',
+      '"use strict"; return (async () => (\n' + expression + '\n))()'
+    )
+  } catch {
+    throw error('invalid_expression', '插件求值表达式无法编译')
+  }
+  evaluating++
+  try {
+    let value
+    try {
+      value = await run(sdk, plugin, activationContext)
+    } catch {
+      throw error('eval_error', '插件求值表达式执行失败')
+    }
+    try {
+      const state = {bytes: EVAL_RESULT_OVERHEAD, maxDepth, maxLength, hideDeep: []}
+      if (state.bytes > maxLength) throw EVAL_TOO_LARGE
+      const normalized = normalizeEvalValue(value, 1, '', [], state)
+      const result = create(null)
+      result.value = normalized
+      result.hideDeep = state.hideDeep
+      return result
+    } catch (failure) {
+      if (failure === EVAL_TOO_LARGE) throw failure
+      throw error('eval_error', '插件求值表达式执行失败')
+    }
+  } finally {
+    evaluating--
+  }
 }
 
 export function serialize(value) {
