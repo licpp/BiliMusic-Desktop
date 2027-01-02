@@ -19,11 +19,29 @@ mod schema;
 mod service;
 mod settings;
 mod statistics;
-#[cfg(any(test, all(feature = "plugin-testbed", target_os = "windows")))]
+#[cfg_attr(
+    all(not(test), not(any(target_os = "windows", target_os = "android"))),
+    expect(dead_code, reason = "portable")
+)]
+#[cfg(any(test, feature = "plugin-testbed"))]
 mod testbed_overlay;
-#[cfg(any(test, all(feature = "plugin-testbed", target_os = "windows")))]
-pub(crate) use testbed_overlay::{TestbedOverlayError, TestbedSelectionError};
-#[cfg(all(feature = "plugin-testbed", target_os = "windows"))]
+#[cfg(any(
+    test,
+    all(feature = "plugin-testbed", any(desktop, target_os = "android"))
+))]
+pub(crate) use testbed_overlay::TestbedOverlayError;
+#[cfg(any(
+    test,
+    all(
+        feature = "plugin-testbed",
+        any(target_os = "windows", target_os = "android")
+    )
+))]
+pub(crate) use testbed_overlay::TestbedSelectionError;
+#[cfg(all(
+    feature = "plugin-testbed",
+    any(target_os = "windows", target_os = "android")
+))]
 pub(crate) use testbed_overlay::{TestbedOverlayUndo, testbed_declared_grants};
 mod visual_generated;
 mod webview;
@@ -49,7 +67,11 @@ use url::Url;
 // fall through to the user's package source.
 enum LocalSource {
     Device(OnceLock<std::sync::atomic::AtomicBool>),
-    #[cfg(any(test, all(feature = "plugin-testbed", target_os = "windows")))]
+    #[cfg(any(test, feature = "plugin-testbed"))]
+    #[cfg_attr(
+        all(not(test), not(any(target_os = "windows", target_os = "android"))),
+        expect(dead_code, reason = "non-win build")
+    )]
     Testbed(Box<std::sync::Mutex<testbed_overlay::TestbedOverlay>>),
 }
 
@@ -61,7 +83,7 @@ impl PluginRegistry {
     fn cached_desktop_catalog(&self) -> Option<executable_package::DesktopCatalog> {
         match &self.local_source {
             LocalSource::Device(_) => self.device_catalog(self.signed_desktop_catalog()),
-            #[cfg(any(test, all(feature = "plugin-testbed", target_os = "windows")))]
+            #[cfg(any(test, feature = "plugin-testbed"))]
             LocalSource::Testbed(overlay) => overlay.lock().ok()?.catalog(),
         }
     }
@@ -900,7 +922,10 @@ fn registry_origin(production: &str, local: Option<&str>) -> Option<Url> {
     Url::parse(production).ok()
 }
 
-#[cfg(all(feature = "plugin-testbed", target_os = "windows"))]
+#[cfg(all(
+    feature = "plugin-testbed",
+    any(target_os = "windows", target_os = "android")
+))]
 pub(crate) fn testbed_sha256(bytes: &[u8]) -> String {
     schema::sha256(bytes)
 }
