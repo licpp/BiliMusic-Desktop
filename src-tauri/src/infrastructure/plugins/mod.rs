@@ -19,12 +19,20 @@ mod schema;
 mod service;
 mod settings;
 mod statistics;
-#[cfg(any(test, all(feature = "plugin-testbed", target_os = "windows")))]
+#[cfg_attr(
+    all(not(test), not(target_os = "windows")),
+    expect(dead_code, reason = "portable")
+)]
+#[cfg(any(test, feature = "plugin-testbed"))]
 mod testbed_overlay;
+#[cfg(any(test, all(feature = "plugin-testbed", desktop)))]
+pub(crate) use testbed_overlay::TestbedOverlayError;
 #[cfg(any(test, all(feature = "plugin-testbed", target_os = "windows")))]
-pub(crate) use testbed_overlay::{TestbedOverlayError, TestbedSelectionError};
+pub(crate) use testbed_overlay::TestbedSelectionError;
 #[cfg(all(feature = "plugin-testbed", target_os = "windows"))]
-pub(crate) use testbed_overlay::{TestbedOverlayUndo, testbed_declared_grants};
+pub(crate) use testbed_overlay::{
+    TestbedInstallRecord, TestbedOverlayUndo, testbed_declared_grants,
+};
 mod visual_generated;
 mod webview;
 
@@ -49,7 +57,11 @@ use url::Url;
 // fall through to the user's package source.
 enum LocalSource {
     Device(OnceLock<std::sync::atomic::AtomicBool>),
-    #[cfg(any(test, all(feature = "plugin-testbed", target_os = "windows")))]
+    #[cfg(any(test, feature = "plugin-testbed"))]
+    #[cfg_attr(
+        all(not(test), not(target_os = "windows")),
+        expect(dead_code, reason = "non-win build")
+    )]
     Testbed(Box<std::sync::Mutex<testbed_overlay::TestbedOverlay>>),
 }
 
@@ -61,7 +73,7 @@ impl PluginRegistry {
     fn cached_desktop_catalog(&self) -> Option<executable_package::DesktopCatalog> {
         match &self.local_source {
             LocalSource::Device(_) => self.device_catalog(self.signed_desktop_catalog()),
-            #[cfg(any(test, all(feature = "plugin-testbed", target_os = "windows")))]
+            #[cfg(any(test, feature = "plugin-testbed"))]
             LocalSource::Testbed(overlay) => overlay.lock().ok()?.catalog(),
         }
     }
@@ -569,6 +581,8 @@ impl PluginRegistry {
     ) -> Result<Snapshot, PluginError> {
         let _guard = self.operations.lock().await;
         self.uninstall_desktop(id, retain_private)?;
+        #[cfg(all(feature = "plugin-testbed", target_os = "windows"))]
+        self.testbed_clear_install_record_if_target(id);
         if !retain_private {
             self.purge_private_blobs(id);
         }

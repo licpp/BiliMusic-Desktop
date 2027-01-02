@@ -8,7 +8,8 @@ use super::{
     resolve::{PackageResolver, ResolveSource, ResolvedPackage},
 };
 use crate::infrastructure::plugins::{
-    Grant, InstallPlan, PlanConsent, TestbedOverlayUndo, testbed_declared_grants, valid_plugin_id,
+    Grant, InstallPlan, PlanConsent, TestbedInstallRecord, TestbedOverlayUndo,
+    testbed_declared_grants, valid_plugin_id,
 };
 use semver::{Version, VersionReq};
 use serde::Deserialize;
@@ -260,7 +261,7 @@ pub(super) async fn install(
         .unwrap_or(VersionReq::STAR);
     let version = host.select_install_version(&request.root, &root_range)?;
     let plan = host
-        .preview_install(&request.root, &version, &request.params.omit)
+        .preview_install(&request.root, &version, &request.params.omit, None)
         .await?;
     check_dependencies(&request, &plan, &active_installed_versions(&before))?;
     if request.params.preview {
@@ -270,13 +271,16 @@ pub(super) async fn install(
     let needs_apply = plan.packages.iter().any(|row| !row.already_active);
     let after = if needs_apply {
         let grants = consent_grants(&request.params, &plan);
-        host.apply_install(PlanConsent {
-            id: plan.id.clone(),
-            target: request.root.clone(),
-            version,
-            omitted: request.params.omit.clone(),
-            grants,
-        })
+        host.apply_install(
+            PlanConsent {
+                id: plan.id.clone(),
+                target: request.root.clone(),
+                version,
+                omitted: request.params.omit.clone(),
+                grants,
+            },
+            None,
+        )
         .await?;
         rollback.commit();
         host.state().await
@@ -288,6 +292,11 @@ pub(super) async fn install(
             host.state().await
         }
     };
+    host.save_install_record(TestbedInstallRecord {
+        target: request.root.clone(),
+        omit: request.params.omit.clone(),
+        dependencies: None,
+    })?;
     let resolved = plan
         .packages
         .iter()
@@ -307,9 +316,40 @@ pub(super) async fn install(
 mod tests {
     use super::*;
     use crate::infrastructure::plugins::{PluginRegistry, testbed_sha256};
-    use crate::testbed::host::CleanupEvent;
+    use crate::testbed::contract::BoxFuture;
+    use crate::testbed::host::HostSurface;
     use axum::extract::ws::Message;
     use std::{sync::Arc, time::Duration};
+
+    struct StopRecorder(Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl HostSurface for StopRecorder {
+        fn stop_plugin<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()> {
+            Box::pin(async move {
+                self.0.lock().unwrap().push(id.to_owned());
+            })
+        }
+
+        fn stop_all(&self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+
+        fn reconcile_authority(&self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+
+        fn release_plugin_windows<'a>(&'a self, _id: &'a str) -> BoxFuture<'a, ()> {
+            Box::pin(async {})
+        }
+
+        fn release_all_plugin_windows(&self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+
+        fn recheck_plugin_windows(&self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
 
     fn package_with_code(
         id: &str,
@@ -458,11 +498,8 @@ mod tests {
     fn install_releases_changed_plugins_and_upgraded_dependencies() {
         block_on(async {
             let (_root, registry, _) = host();
-            let events = Arc::new(std::sync::Mutex::new(Vec::<CleanupEvent>::new()));
-            let hook = events.clone();
-            let host = TestbedHost::with_cleanup_hook(registry.clone(), move |event| {
-                hook.lock().unwrap().push(event);
-            });
+            let events = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+            let host = TestbedHost::new(registry.clone(), Arc::new(StopRecorder(events.clone())));
             let base_v1 = package("demo.base", "1.0.0", json!([]), json!([]));
             registry
                 .testbed_add_local_package(&base_v1, Some("demo.base"))
@@ -476,10 +513,7 @@ mod tests {
             .0
             .unwrap();
             assert_eq!(initial["changed"], true);
-            assert_eq!(
-                events.lock().unwrap().as_slice(),
-                &[CleanupEvent::Plugin("demo.base".into())]
-            );
+            assert_eq!(events.lock().unwrap().as_slice(), &["demo.base".to_owned()]);
             events.lock().unwrap().clear();
 
             let mut authority = registry.desktop_authority_changes();
@@ -507,10 +541,7 @@ mod tests {
             assert_eq!(upgraded["changed"], true);
             assert_eq!(upgraded["resolved"]["demo.base"], "2.0.0");
             assert_eq!(upgraded["resolved"]["demo.app"], "2.0.0");
-            let expected = [
-                CleanupEvent::Plugin("demo.app".into()),
-                CleanupEvent::Plugin("demo.base".into()),
-            ];
+            let expected = ["demo.app".to_owned(), "demo.base".to_owned()];
             assert_eq!(events.lock().unwrap().as_slice(), &expected);
             assert!(authority.has_changed().unwrap());
             authority.borrow_and_update();
@@ -787,6 +818,65 @@ mod tests {
                 call(&host, params, vec![]).await.0.unwrap()["changed"],
                 false
             );
+        });
+    }
+
+    #[test]
+    fn install_records_target_and_uninstall_clears_it() {
+        block_on(async {
+            let (_root, registry, host) = host();
+            let target = package("demo.record", "1.0.0", json!([]), json!([]));
+            registry
+                .testbed_add_local_package(&target, Some("demo.record"))
+                .unwrap();
+            call(
+                &host,
+                json!({"dependencies": {"demo.record": "^1.0"}, "omit": ["demo.optional"]}),
+                vec![],
+            )
+            .await
+            .0
+            .unwrap();
+            let record = registry.testbed_install_record().unwrap();
+            assert_eq!(record.target, "demo.record");
+            assert!(record.omit.contains("demo.optional"));
+            assert!(record.dependencies.is_none());
+            host.uninstall("demo.record", true).await.unwrap();
+            assert!(registry.testbed_install_record().is_none());
+        });
+    }
+
+    #[test]
+    fn install_record_is_cleared_by_reset_profile() {
+        use crate::testbed::platform::{ProfileStore, testing::TestingPlatform};
+        block_on(async {
+            let temp = tempfile::tempdir().unwrap();
+            let platform = TestingPlatform::new(temp.path());
+            let profile = temp.path().join("profile");
+            platform
+                .ensure_private_dir(&profile, Some(temp.path()))
+                .unwrap();
+            platform.write_marker(&profile).unwrap();
+            let registry = Arc::new(
+                PluginRegistry::new(profile.join("data"), Version::new(0, 6, 5), "app.bilimusic")
+                    .with_testbed_overlay(),
+            );
+            let host = TestbedHost::registry(registry.clone());
+            let target = package("demo.target", "1.0.0", json!([]), json!([]));
+            registry
+                .testbed_add_local_package(&target, Some("demo.target"))
+                .unwrap();
+            call(
+                &host,
+                json!({"dependencies": {"demo.target": "^1.0"}}),
+                vec![],
+            )
+            .await
+            .0
+            .unwrap();
+            assert!(registry.testbed_install_record().is_some());
+            platform.reset_profile(&profile).unwrap();
+            assert!(registry.testbed_install_record().is_none());
         });
     }
 }
