@@ -6,9 +6,12 @@ use crate::infrastructure::plugins::{PluginError, TestbedOverlayError};
 use crate::plugin_runtime::protocol::FRAME_LIMIT;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::{future::Future, pin::Pin};
 
 pub(crate) const CONTRACT: &str = "bilimusic.plugin-testbed/1";
 pub(crate) const CONTROL_VERSION: u8 = 1;
+pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
 pub(crate) const HOST_API_VERSION: u64 = 2;
 pub(crate) const EXIT_CONTRACT: i32 = 2;
 
@@ -17,6 +20,8 @@ pub(crate) const EXIT_INTERNAL: i32 = 4;
 pub(crate) const EXIT_LOCK_BUSY: i32 = 5;
 pub(crate) const EXIT_PARENT_GONE: i32 = 6;
 
+#[cfg(feature = "plugin-testbed")]
+pub(crate) const CONTROL_TOKEN_FILE: &str = "control.token";
 pub(crate) const PROFILE_SCHEMA: &str = "bilimusic.debug-profile";
 pub(crate) const PROFILE_VERSION: u64 = 1;
 pub(crate) const PROFILE_KIND: &str = "testbed";

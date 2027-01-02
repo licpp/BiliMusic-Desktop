@@ -11,17 +11,18 @@
 //! record on top of the authenticated `/session` WebSocket handshake,
 //! single-session admission and token rotation.
 
+#[cfg(target_os = "windows")]
+use super::resolve::{PackageResolver, RESOLVE_TIMEOUT};
 use super::{
     CONTRACT,
     contract::{
-        CONTROL_VERSION, Capabilities, EnvironmentDescriptor, FrontendDescriptor, HOST_API_VERSION,
-        HelloRecord, ReadyRecord, error_envelope, result_envelope,
+        CONTROL_TOKEN_FILE, CONTROL_VERSION, EXIT_INIT, EXIT_INTERNAL, EnvironmentDescriptor,
+        HOST_API_VERSION, HelloRecord, ReadyRecord, error_envelope, result_envelope,
     },
     host::TestbedHost,
     paths::ProfilePaths,
-    profile::{self, CONTROL_TOKEN_FILE, EXIT_INIT, EXIT_INTERNAL, TestbedError},
-    records::{AtomicWriteError, consume_file, random_hex, write_atomic},
-    resolve::{PackageResolver, RESOLVE_TIMEOUT},
+    platform::{Platform, ProfileStore},
+    records::{AtomicWriteError, TestbedError, consume_file, random_hex, write_atomic},
 };
 use crate::plugin_runtime::protocol::FRAME_LIMIT;
 use axum::{
@@ -39,7 +40,7 @@ use semver::Version;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     io::Write,
     net::Ipv4Addr,
     path::{Path, PathBuf},
@@ -97,6 +98,7 @@ struct Auth {
 struct Inner {
     auth: Mutex<Auth>,
     token_file: PathBuf,
+    store: Arc<dyn ProfileStore>,
     hello: Value,
     host: Option<TestbedHost>,
     cancel: CancellationToken,
@@ -107,6 +109,8 @@ struct Inner {
 pub(crate) struct ControlHost {
     pub(crate) ready_file: Option<PathBuf>,
     pub(crate) host: Option<TestbedHost>,
+    pub(crate) store: Arc<dyn ProfileStore>,
+    pub(crate) platform: Arc<dyn Platform>,
 }
 
 pub(crate) fn start(
@@ -137,7 +141,12 @@ fn start_with_registration(
     on_fatal: impl Fn() + Send + Sync + 'static,
     on_shutdown: impl Fn(i32) + Send + Sync + 'static,
 ) -> Result<ControlHandle, TestbedError> {
-    let ControlHost { ready_file, host } = control_host;
+    let ControlHost {
+        ready_file,
+        host,
+        store,
+        platform,
+    } = control_host;
     // Do not publish a credential or spawn a task until registration has succeeded.
     let listener = {
         let runtime = tauri::async_runtime::handle();
@@ -160,13 +169,9 @@ fn start_with_registration(
     let token_file = paths.run.join(CONTROL_TOKEN_FILE);
     let instance_id = random_hex(16)?;
     let token = random_hex(16)?;
-    write_private_token(&token_file, &token)?;
-    let frontend = FrontendDescriptor {
-        kind: "none".into(),
-        url: None,
-        transport: None,
-        capabilities: Vec::new(),
-    };
+    write_private_token(store.as_ref(), &token_file, &token)?;
+    let frontend = platform.descriptor();
+    let capabilities = platform.capabilities();
     let environment = EnvironmentDescriptor {
         offline: true,
         capabilities: Vec::new(),
@@ -187,7 +192,7 @@ fn start_with_registration(
         host_api_version: HOST_API_VERSION,
         platform: std::env::consts::OS.to_owned(),
         frontend: frontend.clone(),
-        capabilities: Capabilities::default(),
+        capabilities: capabilities.clone(),
         environment: environment.clone(),
         launch_id: None,
     };
@@ -200,7 +205,7 @@ fn start_with_registration(
         host_version: host_version.to_owned(),
         platform: None,
         session_id: None,
-        capabilities: ready_record.capabilities.clone(),
+        capabilities: capabilities.clone(),
         frontend,
         environment,
     };
@@ -221,6 +226,7 @@ fn start_with_registration(
             shutting_down: false,
         }),
         token_file,
+        store,
         hello,
         host,
         cancel: cancel.clone(),
@@ -282,26 +288,14 @@ fn write_ready_file(path: &Path, ready: &str) -> Result<(), TestbedError> {
     })
 }
 
-fn write_private_token(path: &Path, token: &str) -> Result<(), TestbedError> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(path)
+fn write_private_token(
+    store: &dyn ProfileStore,
+    path: &Path,
+    token: &str,
+) -> Result<(), TestbedError> {
+    let mut file = store
+        .create_private_file(path)
         .map_err(|_| TestbedError::new(EXIT_INIT, "unable to write testbed control token"))?;
-    #[cfg(target_os = "windows")]
-    if profile::set_windows_private_acl(path).is_err() {
-        drop(file);
-        let _ = fs::remove_file(path);
-        return Err(TestbedError::new(
-            EXIT_INIT,
-            "unable to restrict testbed control token",
-        ));
-    }
     if file
         .write_all(token.as_bytes())
         .and_then(|()| file.sync_all())
@@ -314,16 +308,13 @@ fn write_private_token(path: &Path, token: &str) -> Result<(), TestbedError> {
             "unable to write testbed control token",
         ));
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if fs::set_permissions(path, fs::Permissions::from_mode(0o600)).is_err() {
-            let _ = fs::remove_file(path);
-            return Err(TestbedError::new(
-                EXIT_INIT,
-                "unable to restrict testbed control token",
-            ));
-        }
+    drop(file);
+    if store.assert_private_file(path).is_err() {
+        let _ = fs::remove_file(path);
+        return Err(TestbedError::new(
+            EXIT_INIT,
+            "unable to restrict testbed control token",
+        ));
     }
     Ok(())
 }
@@ -627,6 +618,7 @@ async fn run_session(mut socket: WebSocket, state: Arc<Inner>, presented: String
 
     let host = state.host.clone();
     let mut shutdown_code = None;
+    #[cfg(target_os = "windows")]
     let mut resolve_next = 0u64;
     loop {
         tokio::select! {
@@ -638,13 +630,21 @@ async fn run_session(mut socket: WebSocket, state: Arc<Inner>, presented: String
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
                         let outcome = {
-                            let mut resolver = PackageResolver::socket(
-                                &mut socket,
-                                &mut resolve_next,
-                                RESOLVE_TIMEOUT,
-                                std::env::consts::OS,
-                            );
-                            handle_request(text.as_str(), host.as_ref(), Some(&mut resolver)).await
+                            #[cfg(target_os = "windows")]
+                            {
+                                let mut resolver = PackageResolver::socket(
+                                    &mut socket,
+                                    &mut resolve_next,
+                                    RESOLVE_TIMEOUT,
+                                    std::env::consts::OS,
+                                );
+                                handle_request(text.as_str(), host.as_ref(), Some(&mut resolver))
+                                    .await
+                            }
+                            #[cfg(not(target_os = "windows"))]
+                            {
+                                handle_request(text.as_str(), host.as_ref(), None).await
+                            }
                         };
                         let (reply, shutdown) = bounded_outcome(outcome);
                         let sent = socket.send(Message::Text(reply.into())).await.is_ok();
@@ -739,6 +739,13 @@ struct IdParams {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReloadParams {
+    #[serde(default)]
+    id: Option<String>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UninstallParams {
     id: String,
@@ -775,10 +782,16 @@ fn parse_params<T: serde::de::DeserializeOwned>(
     })
 }
 
+#[cfg(target_os = "windows")]
+type RequestResolver<'a> = super::resolve::PackageResolver<'a>;
+#[cfg(not(target_os = "windows"))]
+type RequestResolver<'a> = std::convert::Infallible;
+
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
 async fn handle_request(
     text: &str,
     host: Option<&TestbedHost>,
-    resolver: Option<&mut PackageResolver<'_>>,
+    resolver: Option<&mut RequestResolver<'_>>,
 ) -> Outcome {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         return reply_error(Value::Null, "invalid_request", "request must be valid JSON");
@@ -822,12 +835,46 @@ async fn handle_request(
             };
             reply_result(id, host.state().await)
         }
+        #[cfg(target_os = "windows")]
         "install" => {
             let Some(host) = host else {
                 return reply_error(id, "internal_error", "testbed registry is unavailable");
             };
             match super::install::install(&value, host, resolver).await {
                 Ok(result) => reply_result(id, result),
+                Err(error) => reply_error(id, error.code, &error.message),
+            }
+        }
+        #[cfg(target_os = "windows")]
+        "patchInstall" => {
+            let Some(host) = host else {
+                return reply_error(id, "internal_error", "testbed registry is unavailable");
+            };
+            match super::install::patch_install(&value, host, resolver).await {
+                Ok(result) => reply_result(id, result),
+                Err(error) => reply_error(id, error.code, &error.message),
+            }
+        }
+        "reload" => {
+            let params = match value.get("params") {
+                None => ReloadParams { id: None },
+                Some(raw) if raw.is_object() && raw.get("id").is_none_or(Value::is_string) => {
+                    match serde_json::from_value(raw.clone()) {
+                        Ok(params) => params,
+                        Err(_) => {
+                            return reply_error(id, "invalid_request", "invalid reload params");
+                        }
+                    }
+                }
+                Some(_) => return reply_error(id, "invalid_request", "invalid reload params"),
+            };
+            let Some(host) = host else {
+                return reply_error(id, "internal_error", "testbed registry is unavailable");
+            };
+            match host.reload(params.id.as_deref()).await {
+                Ok(reloaded) => {
+                    reply_result(id, json!({"ok": true, "id": reloaded, "active": true}))
+                }
                 Err(error) => reply_error(id, error.code, &error.message),
             }
         }
@@ -921,7 +968,9 @@ fn finish_session(state: &Inner) {
             return;
         }
         match random_hex(16) {
-            Ok(token) if write_private_token(&state.token_file, &token).is_ok() => {
+            Ok(token)
+                if write_private_token(state.store.as_ref(), &state.token_file, &token).is_ok() =>
+            {
                 auth.token = Some(token);
                 false
             }
@@ -942,12 +991,70 @@ fn finish_session(state: &Inner) {
 mod tests {
     use super::*;
     use crate::infrastructure::plugins::PluginRegistry;
+    use crate::testbed::contract::FrontendDescriptor;
+    #[cfg(target_os = "windows")]
+    use crate::testbed::profile;
     use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+
+    #[cfg(target_os = "windows")]
+    fn test_store() -> Arc<dyn ProfileStore> {
+        Arc::new(crate::testbed::platform::WindowsPlatform::new())
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn test_store() -> Arc<dyn ProfileStore> {
+        Arc::new(crate::testbed::platform::testing::TestingPlatform::new(
+            std::env::temp_dir(),
+        ))
+    }
+
+    #[cfg(target_os = "windows")]
+    fn test_platform() -> Arc<dyn Platform> {
+        Arc::new(crate::testbed::platform::WindowsPlatform::new())
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn test_platform() -> Arc<dyn Platform> {
+        Arc::new(crate::testbed::platform::testing::TestingPlatform::new(
+            std::env::temp_dir(),
+        ))
+    }
+
+    #[cfg(target_os = "windows")]
+    fn test_profile(root: &std::path::Path) -> ProfilePaths {
+        let context = profile::SecurityContext::for_tests(root.to_owned(), vec![]);
+        profile::open_testbed_profile(&root.join("profile"), &context)
+            .expect("open profile")
+            .paths
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn test_profile(root: &std::path::Path) -> ProfilePaths {
+        use crate::testbed::platform::ProfileStore as _;
+        use crate::testbed::platform::testing::TestingPlatform;
+        let store = TestingPlatform::new(root);
+        let paths = ProfilePaths::new(root.join("profile"));
+        store
+            .ensure_private_dir(&paths.root, Some(root))
+            .expect("profile dir");
+        for directory in paths.private_directories() {
+            store
+                .ensure_private_dir(directory, None)
+                .expect("profile layout");
+        }
+        paths
+    }
+
+    fn write_token(path: &Path, token: &str) -> Result<(), TestbedError> {
+        write_private_token(test_store().as_ref(), path, token)
+    }
 
     fn control_host(ready_file: Option<PathBuf>) -> ControlHost {
         ControlHost {
             ready_file,
             host: None,
+            store: test_store(),
+            platform: test_platform(),
         }
     }
 
@@ -974,6 +1081,7 @@ mod tests {
                 shutting_down: false,
             }),
             token_file,
+            store: test_store(),
             hello: Value::Null,
             host: None,
             cancel: CancellationToken::new(),
@@ -1027,6 +1135,7 @@ mod tests {
         assert!(!constant_time_eq("", "a"));
     }
 
+    #[cfg(target_os = "windows")]
     #[test]
     fn reopening_rejects_token_directory_before_cleanup_and_rotates_stale_file() {
         let root = tempfile::tempdir().expect("temp dir");
@@ -1070,12 +1179,12 @@ mod tests {
     fn stopped_plane_rejects_delayed_handshake_without_touching_new_token() {
         let root = tempfile::tempdir().expect("temp dir");
         let token_file = root.path().join(CONTROL_TOKEN_FILE);
-        write_private_token(&token_file, "old-token").expect("old token");
+        write_token(&token_file, "old-token").expect("old token");
         let fatal = Arc::new(AtomicBool::new(false));
         let old = state_with_token(token_file.clone(), Some("old-token"), fatal.clone());
 
         stop_plane(&old);
-        write_private_token(&token_file, "new-token").expect("new token");
+        write_token(&token_file, "new-token").expect("new token");
         let next = state_with_token(token_file.clone(), Some("new-token"), fatal.clone());
         assert_eq!(admit(&old, "old-token"), Admission::Stopped);
         finish_session(&old);
@@ -1093,7 +1202,7 @@ mod tests {
     fn disconnect_rotation_invalidates_old_token_and_accepts_new_token() {
         let root = tempfile::tempdir().expect("temp dir");
         let token_file = root.path().join(CONTROL_TOKEN_FILE);
-        write_private_token(&token_file, "old-token").expect("old token");
+        write_token(&token_file, "old-token").expect("old token");
         let fatal = Arc::new(AtomicBool::new(false));
         let state = state_with_token(token_file.clone(), Some("old-token"), fatal.clone());
 
@@ -1131,13 +1240,11 @@ mod tests {
 
     #[test]
     fn registration_failure_returns_init_error_without_publishing_a_token() {
-        let root = tempfile::tempdir().expect("temp dir");
-        let context = profile::SecurityContext::for_tests(root.path().to_owned(), vec![]);
-        let path = root.path().join("profile");
-        let session = profile::open_testbed_profile(&path, &context).expect("open");
-        let token = session.paths.run.join(CONTROL_TOKEN_FILE);
+        let root = crate::testbed::private_tempdir();
+        let paths = test_profile(root.path());
+        let token = paths.run.join(CONTROL_TOKEN_FILE);
         let failed = start_with_registration(
-            &session.paths,
+            &paths,
             |_| Err(std::io::Error::other("registration failed")),
             "test-version",
             "test.identifier",
@@ -1147,10 +1254,9 @@ mod tests {
         );
         assert!(matches!(failed, Err(error) if error.exit_code == EXIT_INIT));
         assert!(!token.exists());
-        drop(session);
-        let retry = profile::open_testbed_profile(&path, &context).expect("retry");
+        let retry = test_profile(root.path());
         start(
-            &retry.paths,
+            &retry,
             "test-version",
             "test.identifier",
             control_host(None),
@@ -1164,15 +1270,13 @@ mod tests {
 
     #[test]
     fn ready_file_is_published_atomically_without_token_value() {
-        let root = tempfile::tempdir().expect("temp dir");
-        let context = profile::SecurityContext::for_tests(root.path().to_owned(), vec![]);
-        let session =
-            profile::open_testbed_profile(&root.path().join("profile"), &context).expect("open");
+        let root = crate::testbed::private_tempdir();
+        let paths = test_profile(root.path());
         let ready_dir = root.path().join("ready");
         fs::create_dir(&ready_dir).expect("ready dir");
         let ready_file = ready_dir.join("ready.json");
         let handle = start(
-            &session.paths,
+            &paths,
             "test-version",
             "test.identifier",
             control_host(Some(ready_file.clone())),
@@ -1180,7 +1284,7 @@ mod tests {
             |_| {},
         )
         .expect("start");
-        let token_file = session.paths.run.join(CONTROL_TOKEN_FILE);
+        let token_file = paths.run.join(CONTROL_TOKEN_FILE);
         let token = fs::read_to_string(&token_file).expect("token");
 
         handle.mark_ready().expect("ready");
@@ -1202,20 +1306,39 @@ mod tests {
         assert_eq!(record["ws"], format!("ws://127.0.0.1:{port}/session"));
         assert_eq!(record["tokenFile"], token_file.to_string_lossy().as_ref());
         assert_eq!(record["identifier"], "test.identifier");
-        assert_eq!(
-            record["dataDir"],
-            session.paths.root.to_string_lossy().as_ref()
-        );
+        assert_eq!(record["dataDir"], paths.root.to_string_lossy().as_ref());
         assert_eq!(record["hostVersion"], "test-version");
         assert_eq!(record["hostApiVersion"], HOST_API_VERSION);
         assert_eq!(record["platform"], std::env::consts::OS);
+        let platform = test_platform();
+        let expected_frontend = FrontendDescriptor {
+            kind: "none".into(),
+            url: None,
+            transport: None,
+            capabilities: Vec::new(),
+        };
+        assert_eq!(
+            record["frontend"],
+            serde_json::to_value(&expected_frontend).expect("frontend json")
+        );
+        assert_eq!(
+            record["capabilities"],
+            serde_json::to_value(platform.capabilities()).expect("capabilities json")
+        );
         assert_eq!(record["frontend"]["kind"], "none");
-        assert_eq!(record["capabilities"]["executablePlugins"], false);
+        assert_eq!(record["capabilities"]["executablePlugins"], true);
         assert_eq!(record["capabilities"]["eval"], false);
+        assert_eq!(
+            record["capabilities"]["frontendCdp"],
+            record["frontend"]["kind"] == "cdp"
+        );
+        let hello = &handle.state.hello;
+        assert_eq!(hello["capabilities"], record["capabilities"]);
+        assert_eq!(hello["frontend"], record["frontend"]);
         assert_eq!(record["environment"]["offline"], true);
         assert_eq!(
             record["environment"]["cacheDir"],
-            session.paths.cache.to_string_lossy().as_ref()
+            paths.cache.to_string_lossy().as_ref()
         );
         assert_eq!(record["environment"]["cacheMaxBytes"], CACHE_MAX_BYTES);
         assert_eq!(fs::read_dir(&ready_dir).expect("entries").count(), 1);
@@ -1319,7 +1442,7 @@ mod tests {
     fn shutdown_stops_rotation_and_notifies_host_once() {
         let root = tempfile::tempdir().expect("temp dir");
         let token_file = root.path().join(CONTROL_TOKEN_FILE);
-        write_private_token(&token_file, "old-token").expect("token");
+        write_token(&token_file, "old-token").expect("token");
         let fatal = Arc::new(AtomicBool::new(false));
         let shutdown = Arc::new(AtomicI32::new(-1));
         let state = state_with_shutdown(
@@ -1455,6 +1578,155 @@ mod tests {
         assert_eq!(unavailable["error"]["code"], "internal_error");
     }
 
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn control_plane_dispatches_patch_install() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let registry = Arc::new(
+            PluginRegistry::new(
+                root.path().to_path_buf(),
+                Version::new(0, 6, 5),
+                "app.bilimusic",
+            )
+            .with_testbed_overlay(),
+        );
+        registry
+            .testbed_add_local_package(&local_package("demo.patch"), Some("demo.patch"))
+            .unwrap();
+        let host = TestbedHost::registry(registry);
+        let json = |text: &str| -> Value {
+            serde_json::from_str(&request_with_host(text, Some(&host)).reply).expect("json")
+        };
+        let installed = json(
+            r#"{"v":1,"id":"i","method":"install","params":{"dependencies":{"demo.patch":"^1.0"}}}"#,
+        );
+        assert_eq!(installed["result"]["changed"], true);
+        let patched = json(
+            r#"{"v":1,"id":"p","method":"patchInstall","params":{"override":{},"remove":[]}}"#,
+        );
+        assert_eq!(patched["result"]["changed"], false);
+        assert!(patched["result"].get("plan").is_some());
+        assert_eq!(
+            patched["result"]["snapshot"]["active"],
+            json!(["demo.patch"])
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn control_plane_reload_uses_record_and_reports_context_errors() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let registry = Arc::new(
+            PluginRegistry::new(
+                root.path().to_path_buf(),
+                Version::new(0, 6, 5),
+                "app.bilimusic",
+            )
+            .with_testbed_overlay(),
+        );
+        for id in ["demo.reload", "demo.other"] {
+            registry
+                .testbed_add_local_package(&local_package(id), Some(id))
+                .unwrap();
+        }
+        let host = TestbedHost::registry(registry.clone());
+        let json = |text: &str| -> Value {
+            serde_json::from_str(&request_with_host(text, Some(&host)).reply).expect("json")
+        };
+        let no_record = json(r#"{"v":1,"id":"r0","method":"reload"}"#);
+        assert_eq!(no_record["error"]["code"], "stale_context");
+        let other_installed = json(
+            r#"{"v":1,"id":"i0","method":"install","params":{"dependencies":{"demo.other":"^1.0"}}}"#,
+        );
+        assert_eq!(
+            other_installed["result"]["snapshot"]["active"],
+            json!(["demo.other"])
+        );
+        let installed = json(
+            r#"{"v":1,"id":"i","method":"install","params":{"dependencies":{"demo.reload":"^1.0"},"target":"demo.reload"}}"#,
+        );
+        assert_eq!(
+            installed["result"]["snapshot"]["active"],
+            json!(["demo.other", "demo.reload"])
+        );
+        let patched = json(
+            r#"{"v":1,"id":"p","method":"patchInstall","params":{"override":{},"remove":[]}}"#,
+        );
+        assert_eq!(patched["result"]["changed"], false);
+        let before = registry.testbed_install_record().unwrap();
+        assert!(before.dependencies.is_some());
+        let reloaded = json(r#"{"v":1,"id":"r","method":"reload","params":{}}"#);
+        assert_eq!(
+            reloaded["result"],
+            json!({"ok": true, "id": "demo.reload", "active": true})
+        );
+        assert_eq!(registry.testbed_install_record().unwrap(), before);
+        let other = json(r#"{"v":1,"id":"r2","method":"reload","params":{"id":"demo.other"}}"#);
+        assert_eq!(
+            other["result"],
+            json!({"ok": true, "id": "demo.other", "active": true})
+        );
+        let deactivated =
+            json(r#"{"v":1,"id":"d","method":"deactivate","params":{"id":"demo.other"}}"#);
+        assert_eq!(deactivated["result"]["active"], false);
+        let inactive = json(r#"{"v":1,"id":"r3","method":"reload","params":{"id":"demo.other"}}"#);
+        assert_eq!(inactive["error"]["code"], "stale_context");
+        let unknown = json(r#"{"v":1,"id":"r4","method":"reload","params":{"id":"demo.missing"}}"#);
+        assert_eq!(unknown["error"]["code"], "not_installed");
+        let target_deactivated =
+            json(r#"{"v":1,"id":"d2","method":"deactivate","params":{"id":"demo.reload"}}"#);
+        assert_eq!(target_deactivated["result"]["active"], false);
+        let target_inactive = json(r#"{"v":1,"id":"r5","method":"reload"}"#);
+        assert_eq!(target_inactive["error"]["code"], "stale_context");
+        let uninstalled =
+            json(r#"{"v":1,"id":"u","method":"uninstall","params":{"id":"demo.reload"}}"#);
+        assert_eq!(uninstalled["result"]["ok"], true);
+        let stale = json(r#"{"v":1,"id":"r6","method":"reload","params":{}}"#);
+        assert_eq!(stale["error"]["code"], "stale_context");
+        for text in [
+            r#"{"v":1,"id":"b1","method":"reload","params":{"unknown":true}}"#,
+            r#"{"v":1,"id":"b2","method":"reload","params":{"id":42}}"#,
+            r#"{"v":1,"id":"b3","method":"reload","params":{"id":null}}"#,
+            r#"{"v":1,"id":"b4","method":"reload","params":[]}"#,
+            r#"{"v":1,"id":"b5","method":"reload","params":null}"#,
+        ] {
+            assert_eq!(json(text)["error"]["code"], "invalid_request", "{text}");
+        }
+    }
+
+    #[test]
+    fn control_plane_reload_requires_an_installed_active_target() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let registry = Arc::new(
+            PluginRegistry::new(
+                root.path().to_path_buf(),
+                Version::new(0, 6, 5),
+                "app.bilimusic",
+            )
+            .with_testbed_overlay(),
+        );
+        let host = TestbedHost::registry(registry);
+        let json = |text: &str| -> Value {
+            serde_json::from_str(&request_with_host(text, Some(&host)).reply).expect("json")
+        };
+        let no_record = json(r#"{"v":1,"id":"r0","method":"reload"}"#);
+        assert_eq!(no_record["error"]["code"], "stale_context");
+        let unknown = json(r#"{"v":1,"id":"r1","method":"reload","params":{"id":"demo.missing"}}"#);
+        assert_eq!(unknown["error"]["code"], "not_installed");
+        for text in [
+            r#"{"v":1,"id":"b1","method":"reload","params":{"unknown":true}}"#,
+            r#"{"v":1,"id":"b2","method":"reload","params":{"id":42}}"#,
+            r#"{"v":1,"id":"b3","method":"reload","params":{"id":null}}"#,
+            r#"{"v":1,"id":"b4","method":"reload","params":[]}"#,
+            r#"{"v":1,"id":"b5","method":"reload","params":null}"#,
+        ] {
+            assert_eq!(json(text)["error"]["code"], "invalid_request", "{text}");
+        }
+        let unavailable = request_with_host(r#"{"v":1,"id":"r6","method":"reload"}"#, None);
+        let unavailable: Value = serde_json::from_str(&unavailable.reply).expect("json");
+        assert_eq!(unavailable["error"]["code"], "internal_error");
+    }
+
     #[test]
     fn oversized_control_replies_fail_closed_with_response_too_large() {
         let outcome = Outcome {
@@ -1580,13 +1852,11 @@ mod tests {
     #[test]
     fn ready_and_hello_match_contract_fixtures() {
         let fixture = contract_fixture();
-        let root = tempfile::tempdir().expect("temp dir");
-        let context = profile::SecurityContext::for_tests(root.path().to_owned(), vec![]);
-        let session = profile::open_testbed_profile(&root.path().join("profile"), &context)
-            .expect("open profile");
+        let root = crate::testbed::private_tempdir();
+        let paths = test_profile(root.path());
         let ready_file = root.path().join("ready.json");
         let handle = start(
-            &session.paths,
+            &paths,
             "0.0.0-fixture",
             "fixture.identifier",
             control_host(Some(ready_file)),
@@ -1604,11 +1874,19 @@ mod tests {
         ready["tokenFile"] = json!("<tokenFile>");
         ready["dataDir"] = json!("<dataDir>");
         ready["environment"]["cacheDir"] = json!("<cacheDir>");
+        assert_eq!(ready["platform"], std::env::consts::OS);
+        let platform = test_platform();
+        assert_eq!(
+            ready["capabilities"],
+            serde_json::to_value(platform.capabilities()).expect("capabilities json")
+        );
+        ready["platform"] = fixture["ready"]["platform"].clone();
         assert_eq!(ready, fixture["ready"]);
 
         let mut hello = handle.state.hello.clone();
         hello["sessionId"] = json!("fedcba9876543210fedcba9876543210");
         hello["environment"]["cacheDir"] = json!("<cacheDir>");
+        assert_eq!(hello["capabilities"], ready["capabilities"]);
         assert_eq!(hello, fixture["hello"]);
         handle.stop();
     }
